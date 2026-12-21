@@ -3,90 +3,284 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>TieOut: a receivables lockbox on Stellar</title>
+<title>TieOut: invoices that match their own payments, on Stellar</title>
+<meta name="description" content="A receivables lockbox on Stellar where every invoice has its own address. Run one yourself on testnet from this page.">
 <style>
   :root {
-    --bg: #fbfaf7; --card: #ffffff; --ink: #1c1b19; --soft: #6b6862; --line: #e4e1d9;
-    --good: #1f7a4d; --good-bg: #e6f3ec; --bad: #a8321f; --bad-bg: #f8e9e5; --warn: #8a5a00; --warn-bg: #f7efd9;
-    --link: #1a4fa3; --mono: ui-monospace, "SF Mono", Consolas, "Liberation Mono", monospace;
+    --paper: #f5f1e6; --card: #fffdf7; --ink: #1d1b16; --soft: #6a6457; --line: #d9d2c0; --rule: #1d1b16;
+    --accent: #0a6a4e; --accent-ink: #ffffff; --accent-bg: #dff0e8;
+    --bad: #a3341f; --bad-bg: #f7e6e1; --warn: #8a5a00; --warn-bg: #f5ecd3;
+    --applied: #0a6a4e; --credits: #c07a12; --parked: #4f6795; --reserved: #8a55a3; --short: #a3341f;
+    --link: #0a5a8a;
+    --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --mono: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, "Liberation Mono", monospace;
   }
   @media (prefers-color-scheme: dark) {
     :root {
-      --bg: #151513; --card: #1e1e1b; --ink: #ecebe6; --soft: #a3a097; --line: #33322e;
-      --good: #6fcf9b; --good-bg: #1b3327; --bad: #f0907c; --bad-bg: #3a201b; --warn: #e2b55a; --warn-bg: #362c14;
-      --link: #8ab4f8;
+      --paper: #12130f; --card: #1a1b16; --ink: #ece9da; --soft: #a19c8c; --line: #34352c; --rule: #ece9da;
+      --accent: #5fd0a2; --accent-ink: #0d1f18; --accent-bg: #17332a;
+      --bad: #f0907c; --bad-bg: #3a201b; --warn: #e2b55a; --warn-bg: #362c14;
+      --applied: #4fbf93; --credits: #e0a53e; --parked: #8aa3d6; --reserved: #c08fd8; --short: #f0907c;
+      --link: #8ec7ef;
     }
   }
   * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-  main { max-width: 1040px; margin: 0 auto; padding: 40px 20px 80px; }
-  h1 { font-size: 34px; line-height: 1.15; margin: 0 0 10px; letter-spacing: -0.02em; }
-  h2 { font-size: 20px; margin: 44px 0 6px; letter-spacing: -0.01em; }
-  h3 { font-size: 15px; margin: 22px 0 8px; color: var(--soft); font-weight: 600; }
-  p { margin: 6px 0 14px; max-width: 70ch; }
-  .lede { font-size: 19px; color: var(--soft); max-width: 62ch; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.55 var(--sans); }
+  main { max-width: 1080px; margin: 0 auto; padding: 0 22px 80px; }
   a { color: var(--link); text-decoration: none; }
   a:hover { text-decoration: underline; }
-  .mono, td.mono, code { font-family: var(--mono); font-size: 13px; }
-  code { word-break: break-all; }
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px; }
+  p { margin: 6px 0 14px; max-width: 68ch; }
+  .mono, code { font-family: var(--mono); font-size: 13px; }
+  code, .mono { overflow-wrap: anywhere; }
+  td .mono, td.mono { overflow-wrap: normal; white-space: nowrap; }
+  #journal-result { max-width: none; }
+  .soft { color: var(--soft); }
+
+  /* masthead */
+  .mast { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding: 22px 0 12px; border-bottom: 3px double var(--rule); }
+  .brand { font: 700 22px/1 var(--serif); letter-spacing: -0.01em; }
+  .brand i { font-style: normal; color: var(--accent); }
+  .mast nav { display: flex; gap: 18px; font-size: 14px; flex-wrap: wrap; justify-content: flex-end; }
+  .mast nav a { color: var(--soft); }
+
+  /* hero */
+  .hero { padding: 54px 0 34px; }
+  .eyebrow { font-size: 13px; letter-spacing: 0.09em; text-transform: uppercase; color: var(--soft); margin: 0 0 14px; }
+  h1 { font: 700 clamp(36px, 6.2vw, 62px)/1.04 var(--serif); letter-spacing: -0.025em; margin: 0 0 18px; max-width: 16ch; }
+  h1 em { font-style: italic; color: var(--accent); }
+  .lede { font-size: 20px; line-height: 1.5; color: var(--soft); max-width: 58ch; margin: 0 0 26px; }
+  .cta { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+  .pill { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; color: var(--soft); }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--warn); flex: none; }
+  .dot.ok { background: var(--accent); box-shadow: 0 0 0 4px var(--accent-bg); }
+  .dot.no { background: var(--bad); }
+
+  button, .button { font: 600 15px/1 var(--sans); padding: 12px 18px; border-radius: 8px; border: 1px solid var(--ink); background: var(--ink); color: var(--paper); cursor: pointer; }
+  button:hover:not(:disabled), .button:hover { filter: brightness(1.15); text-decoration: none; }
+  button:disabled { opacity: 0.55; cursor: default; }
+  button.go { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+  button.quiet { background: transparent; color: var(--ink); border-color: var(--line); }
+  button.small { padding: 6px 10px; font-size: 13px; font-weight: 500; }
+  button:focus-visible, a:focus-visible, input:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+  /* the path money takes */
+  .path { display: grid; grid-template-columns: 1fr auto 1.15fr auto 1.15fr auto 1fr; gap: 0; align-items: stretch; margin: 40px 0 8px; }
+  .node { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+  .node b { display: block; font: 700 17px/1.25 var(--serif); margin-bottom: 4px; }
+  .node span { font-size: 14px; color: var(--soft); display: block; }
+  .node.ghost { border-style: dashed; border-color: var(--accent); background: transparent; }
+  .hop { display: flex; flex-direction: column; justify-content: center; align-items: center; padding: 0 10px; font-size: 12px; color: var(--soft); text-align: center; min-width: 92px; }
+  .hop::after { content: "→"; font-size: 22px; color: var(--ink); line-height: 1; }
+  @media (max-width: 860px) {
+    .path { grid-template-columns: 1fr; }
+    .hop { flex-direction: row; gap: 8px; padding: 6px 0; }
+    .hop::after { content: "↓"; }
+  }
+
+  /* sections */
+  section { padding-top: 26px; }
+  h2 { font: 700 30px/1.15 var(--serif); letter-spacing: -0.015em; margin: 44px 0 8px; }
+  h3 { font: 600 14px/1.3 var(--sans); margin: 22px 0 8px; color: var(--soft); text-transform: uppercase; letter-spacing: 0.05em; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; }
+  .tag { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+  .ok { color: var(--accent); background: var(--accent-bg); }
+  .no { color: var(--bad); background: var(--bad-bg); }
+  .wait { color: var(--warn); background: var(--warn-bg); }
+
+  /* playground */
+  .play { border: 1px solid var(--rule); border-radius: 14px; background: var(--card); overflow: hidden; margin-top: 18px; }
+  .actors { display: grid; grid-template-columns: repeat(4, 1fr); border-bottom: 1px solid var(--line); }
+  .actor { padding: 12px 16px; border-right: 1px solid var(--line); transition: background 0.2s; }
+  .actor:last-child { border-right: 0; }
+  .actor b { display: block; font-size: 15px; }
+  .actor span { font-size: 12.5px; color: var(--soft); display: block; }
+  .actor a { font-family: var(--mono); font-size: 12px; }
+  .actor.on { background: var(--accent-bg); }
+  .play-grid { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); }
+  .stage { padding: 22px; border-right: 1px solid var(--line); min-width: 0; }
+  .side { padding: 22px; min-width: 0; }
+  @media (max-width: 860px) {
+    .actors { grid-template-columns: repeat(2, 1fr); }
+    .actor:nth-child(2) { border-right: 0; }
+    .actor:nth-child(-n+2) { border-bottom: 1px solid var(--line); }
+    .play-grid { grid-template-columns: 1fr; }
+    .stage { border-right: 0; border-bottom: 1px solid var(--line); }
+  }
+  .step-n { font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); font-weight: 700; }
+  .step h4 { font: 700 23px/1.2 var(--serif); margin: 4px 0 8px; letter-spacing: -0.01em; }
+  .step p { font-size: 15px; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
+  .amount { display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); padding: 0 12px 0 0; }
+  .amount:focus-within { outline: 3px solid var(--accent); outline-offset: 2px; }
+  .amount input { width: 96px; font: 600 16px/1 var(--mono); padding: 11px 8px 11px 12px; border: 0; background: transparent; color: var(--ink); text-align: right; outline: none; }
+  .amount span { font-size: 13px; color: var(--soft); }
+  .busy { display: none; align-items: center; gap: 10px; margin-top: 14px; font-size: 14px; color: var(--soft); }
+  .busy.on { display: flex; }
+  .spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--accent); animation: spin 0.8s linear infinite; flex: none; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .spin { animation: none; } html { scroll-behavior: auto; } }
+  .oops { margin-top: 12px; padding: 10px 12px; border-radius: 8px; background: var(--bad-bg); color: var(--bad); font-size: 14px; }
+  ol.log { list-style: none; margin: 20px 0 0; padding: 0; border-top: 1px solid var(--line); }
+  ol.log li { padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 14px; display: grid; grid-template-columns: 78px 1fr auto; gap: 10px; align-items: baseline; }
+  ol.log li .who { font-size: 12px; font-weight: 600; color: var(--soft); text-transform: uppercase; letter-spacing: 0.04em; }
+  ol.log li.refused { color: var(--bad); }
+  ol.log:empty { display: none; }
+
+  /* the tie-out: one bar for the money, one for the books, and they must be the same length */
+  .tie label { display: flex; justify-content: space-between; font-size: 13px; color: var(--soft); margin: 10px 0 4px; }
+  .tie label b { color: var(--ink); font: 600 14px/1 var(--mono); }
+  .bar { display: flex; height: 26px; border-radius: 6px; overflow: hidden; background: repeating-linear-gradient(135deg, transparent 0 6px, var(--line) 6px 7px); border: 1px solid var(--line); }
+  .bar i { display: block; height: 100%; transition: flex-grow 0.5s ease; min-width: 0; }
+  .bar .money { background: var(--ink); }
+  .seg-applied { background: var(--applied); } .seg-credits { background: var(--credits); }
+  .seg-parked { background: var(--parked); } .seg-reserved { background: var(--reserved); } .seg-short { background: var(--short); }
+  .legend { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 14px; margin: 12px 0 0; font-size: 13px; }
+  .legend div { display: flex; justify-content: space-between; gap: 8px; border-bottom: 1px dotted var(--line); padding-bottom: 3px; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; }
+  .legend b { font: 600 13px/1.4 var(--mono); }
+  .verdict { margin-top: 14px; font-size: 14px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .total { font: 700 15px/1 var(--mono); border-bottom: 3px double var(--rule); padding-bottom: 2px; }
+  .inv { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 14px; }
+  .inv .addr { font-family: var(--mono); font-size: 12px; word-break: break-all; display: block; margin: 4px 0 8px; }
+  .inv dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; margin: 0; }
+  .inv dt { color: var(--soft); } .inv dd { margin: 0; text-align: right; font-family: var(--mono); font-size: 13px; }
+
+  /* recorded run */
   .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(125px, 1fr)); gap: 10px; margin: 14px 0; }
   .tile { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
-  .tile b { display: block; font-size: 22px; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+  .tile b { display: block; font: 600 20px/1.3 var(--mono); letter-spacing: -0.02em; }
   .tile span { color: var(--soft); font-size: 13px; }
-  .scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--card); }
+  .scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
   table { border-collapse: collapse; width: 100%; font-size: 14px; }
   th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
   th { font-size: 12px; color: var(--soft); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; white-space: nowrap; }
   tr:last-child td { border-bottom: 0; }
-  td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .tag { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; }
-  .ok { color: var(--good); background: var(--good-bg); }
-  .no { color: var(--bad); background: var(--bad-bg); }
-  .wait { color: var(--warn); background: var(--warn-bg); }
+  td.num { text-align: right; font-family: var(--mono); font-size: 13px; white-space: nowrap; }
+  ul.plain { padding-left: 1.1em; margin: 12px 0 0; max-width: 68ch; }
+  ul.plain li { margin: 0 0 10px; }
   ul.checks { list-style: none; padding: 0; margin: 12px 0 0; }
-  ul.checks li { padding: 7px 0; border-top: 1px solid var(--line); display: flex; gap: 10px; align-items: baseline; }
+  ul.checks li { padding: 8px 0; border-top: 1px solid var(--line); display: flex; gap: 10px; align-items: baseline; }
   ul.checks li:first-child { border-top: 0; }
   ul.checks small { color: var(--soft); display: block; word-break: break-all; }
-  .story li { margin: 0 0 6px; }
-  .story ul { margin: 0; padding-left: 22px; }
-  .story li.refused { color: var(--soft); list-style: none; margin-left: -22px; }
-  footer { margin-top: 56px; color: var(--soft); font-size: 14px; border-top: 1px solid var(--line); padding-top: 18px; }
-  pre { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; overflow-x: auto; font-size: 13px; }
+  .story { columns: 2 380px; column-gap: 34px; }
+  .story > div { break-inside: avoid; padding-bottom: 6px; }
+  .story h3 { margin-top: 14px; }
+  .story ul { margin: 0; padding-left: 20px; font-size: 14.5px; }
+  .story li { margin: 0 0 5px; }
+  .story li.refused { color: var(--soft); list-style: none; margin-left: -20px; }
+  details { margin-top: 12px; }
+  summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
+  pre { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; overflow-x: auto; font: 13px/1.6 var(--mono); }
+  footer { margin-top: 60px; color: var(--soft); font-size: 14px; border-top: 3px double var(--rule); padding-top: 16px; }
 </style>
 </head>
 <body>
 <main>
-  <h1>TieOut</h1>
-  <p class="lede">A receivables lockbox on Stellar where every invoice has its own address. A buyer pays with a plain transfer, and the address alone ties the money to the invoice.</p>
-  <p>Lockbox on testnet: <a id="lockbox" class="mono"></a><br><span id="recorded" style="color:var(--soft)"></span></p>
+  <header class="mast">
+    <span class="brand">Tie<i>Out</i></span>
+    <nav>
+      <a href="#try">Try it</a>
+      <a href="#recorded">Recorded run</a>
+      <a href="#journal-section">Journal</a>
+      <a href="#verify">Verify</a>
+    </nav>
+  </header>
 
-  <h2>Live check</h2>
-  <p>Your browser asks a public Stellar testnet server for the lockbox's current state and compares it with the run recorded on this page. Nothing is signed or sent.</p>
-  <div class="card">
-    <span id="live-state" class="tag wait">checking</span>
-    <ul class="checks" id="live-checks"></ul>
+  <div class="hero">
+    <p class="eyebrow">A receivables lockbox on Stellar · testnet</p>
+    <h1>Invoices that <em>match their own payments.</em></h1>
+    <p class="lede">Every invoice gets its own contract address on Stellar. Pay it with a plain token transfer: no memo, no reference, no call to the lockbox. The contract itself, not an indexer or a bookkeeper, ties the money to the invoice and fixes who gets any refund.</p>
+    <div class="cta">
+      <a class="button" href="#try">Run one yourself, in this page</a>
+      <span class="pill"><span class="dot" id="live-dot"></span><span id="live-pill">Checking the lockbox on testnet…</span></span>
+    </div>
+
+    <div class="path" aria-label="The path a payment takes">
+      <div class="node"><b>Buyer</b><span>Sends the token to the invoice's address. Calls nothing else.</span></div>
+      <div class="hop">plain transfer</div>
+      <div class="node ghost"><b>Invoice address</b><span>Derived from the invoice's number, amount and customer. Nothing is deployed there yet.</span></div>
+      <div class="hop">anyone collects</div>
+      <div class="node"><b>Lockbox</b><span>Books what its own balance grew by: applied to the invoice, any excess a credit.</span></div>
+      <div class="hop">anyone sweeps</div>
+      <div class="node"><b>Treasury</b><span>Fixed at deployment. Credits go back only to the customer the address names.</span></div>
+    </div>
   </div>
-  <div class="tiles" id="tiles"></div>
 
-  <h2>Invoices</h2>
-  <p>Each address is derived from the lockbox, the invoice number, the amount and the customer who gets any refund. Change any of them and the address changes.</p>
-  <div class="scroll"><table id="invoices"></table></div>
+  <section id="try">
+    <h2>Run your own lockbox</h2>
+    <p>Press start and this page makes four throwaway testnet accounts, deploys a new lockbox that holds test XLM, and lets you play each part. These are real testnet transactions, signed in your browser with keys that exist only in this tab. It takes about a minute.</p>
 
-  <h2>What happened in the recorded run</h2>
-  <p>Every line is a real testnet transaction. Lines marked refused are attempts the contract turned down.</p>
-  <div class="story" id="story"></div>
+    <div class="play" id="play">
+      <div class="actors">
+        <div class="actor" data-who="seller"><b>Seller</b><span>Issues invoices</span><span data-addr></span></div>
+        <div class="actor" data-who="buyer"><b>Buyer</b><span>Owes the money</span><span data-addr></span></div>
+        <div class="actor" data-who="passerby"><b>Passer-by</b><span>No role at all</span><span data-addr></span></div>
+        <div class="actor" data-who="treasury"><b>Treasury</b><span>Where swept cash goes</span><span data-addr></span></div>
+      </div>
+      <div class="play-grid">
+        <div class="stage">
+          <div class="step" id="step"></div>
+          <div class="busy" id="busy" role="status"><span class="spin"></span><span id="busy-text"></span></div>
+          <div class="oops" id="oops" hidden></div>
+          <ol class="log" id="log" aria-live="polite"></ol>
+        </div>
+        <aside class="side">
+          <div class="tie" id="tie"></div>
+          <div id="inv"></div>
+        </aside>
+      </div>
+    </div>
+  </section>
 
-  <h2>Journal</h2>
-  <p>The contract keeps a running hash of every money movement. This table recomputes it in your browser from the recorded entries; the last value must equal the one the contract stored when the period was closed.</p>
-  <div class="scroll"><table id="journal"></table></div>
-  <p id="journal-result"></p>
+  <section id="recorded">
+    <h2>The recorded run, checked live</h2>
+    <p>The repository carries a full run against this lockbox: <a id="lockbox" class="mono"></a>. Your browser is asking a public testnet server for its state right now and comparing it with that record. Nothing is signed or sent.</p>
+    <p class="soft" id="recorded-line"></p>
+    <div class="card">
+      <span id="live-state" class="tag wait">checking</span>
+      <ul class="checks" id="live-checks"></ul>
+    </div>
+    <div class="tiles" id="tiles"></div>
 
-  <h2>Run it yourself</h2>
-<pre>npm install
-npm run demo     # read-only: checks the live lockbox against this record
-npm run fresh    # the whole story from nothing, with new accounts and contracts
-npm test         # offline checks</pre>
+    <h3>Invoices in that run</h3>
+    <div class="scroll"><table id="invoices"></table></div>
+
+    <h3>What happened</h3>
+    <p>Every line is a testnet transaction. Lines marked refused are attempts the contract turned down.</p>
+    <div class="story" id="story"></div>
+  </section>
+
+  <section id="journal-section">
+    <h2>The journal</h2>
+    <p>The contract keeps a running hash of every money movement. This table recomputes it in your browser from the recorded entries. The last value must equal the one the contract stored when the seller closed the period.</p>
+    <p id="journal-result"></p>
+    <details>
+      <summary>Show all entries</summary>
+      <div class="scroll"><table id="journal"></table></div>
+    </details>
+  </section>
+
+  <section id="verify">
+    <h2>Verify it without trusting this page</h2>
+<pre>git clone https://github.com/Automationbot24x7/tieout &amp;&amp; cd tieout
+npm install
+npm run demo         # read-only: the live lockbox against the record, about 20 seconds
+npm test             # offline: addresses, journal hash, deployed code hashes
+npm run playground   # this page's playground, from Node, with assertions
+npm run fresh        # the whole recorded story again, from new accounts</pre>
+  </section>
+
+  <section id="limits">
+    <h2>What it does not do</h2>
+    <ul class="plain">
+      <li><b>It does not make every payer able to pay.</b> An invoice address is a contract address, so the payer must send through the asset's contract. Wallets such as Freighter and xBull can. Most exchanges and banks today withdraw only to account addresses, and cannot.</li>
+      <li><b>It does not know what was agreed.</b> A buyer can check that an address matches the terms they were given. Money sent to an address for terms the seller never recorded is not a payment; anyone can send it back to the customer that address was derived for.</li>
+      <li><b>It does not stop an issuer.</b> A clawback is booked as a shortfall and blocks money leaving until someone covers it. It is not prevented.</li>
+      <li><b>It has not been audited</b>, and holds test money on testnet only. The full list of limits is in the README.</li>
+    </ul>
+  </section>
 
   <footer>TieOut is a hackathon project on Stellar testnet. It has not been audited and holds test money only.</footer>
 </main>
@@ -103,7 +297,7 @@ const $ = (id) => document.getElementById(id);
 const el = (tag, attrs = {}, ...kids) => {
   const n = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) k === "text" ? (n.textContent = v) : n.setAttribute(k, v);
-  n.append(...kids);
+  n.append(...kids.filter((k) => k !== null && k !== undefined));
   return n;
 };
 const money = (n) => {
@@ -113,15 +307,23 @@ const money = (n) => {
   return frac ? `${whole}.${frac}` : whole;
 };
 const short = (s) => `${s.slice(0, 6)}…${s.slice(-6)}`;
-const txLink = (hash, text) => el("a", { href: `https://stellar.expert/explorer/testnet/tx/${hash}`, text: text ?? short(hash), class: "mono" });
-const contractLink = (id, text) => el("a", { href: `https://stellar.expert/explorer/testnet/contract/${id}`, text: text ?? short(id), class: "mono" });
+const explorer = (kind, id) => `https://stellar.expert/explorer/testnet/${kind}/${id}`;
+const txLink = (hash, text) => el("a", { href: explorer("tx", hash), text: text ?? short(hash), class: "mono", target: "_blank", rel: "noopener" });
+const contractLink = (id, text) => el("a", { href: explorer("contract", id), text: text ?? short(id), class: "mono", target: "_blank", rel: "noopener" });
 const row = (cells, tag = "td") => el("tr", {}, ...cells.map((c) => (c instanceof Node && c.tagName === tag.toUpperCase() ? c : el(tag, {}, c))));
 const hex = (bytes) => [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");
 
+const sdkReady = new Promise((resolve, reject) => {
+  const s = el("script", { src: SDK });
+  s.onload = () => resolve(window.StellarSdk);
+  s.onerror = () => reject(new Error("could not load the Stellar SDK from the CDN"));
+  document.head.append(s);
+});
+
 // ---- header ---------------------------------------------------------------------
 $("lockbox").textContent = C.lockbox;
-$("lockbox").href = `https://stellar.expert/explorer/testnet/contract/${C.lockbox}`;
-$("recorded").textContent = `Run recorded ${new Date(E.created).toUTCString()}: ${E.steps.length} transactions, ${E.refused.length} refused attempts, ${E.checks.length} checks.`;
+$("lockbox").href = explorer("contract", C.lockbox);
+$("recorded-line").textContent = `Recorded ${new Date(E.created).toUTCString()}: ${E.steps.length} transactions, ${E.refused.length} refused attempts, ${E.checks.length} checks.`;
 
 // ---- books ----------------------------------------------------------------------
 function tiles(status, live) {
@@ -164,7 +366,7 @@ invoices(null);
     at(r.section).items.push({ n: 1e9, node });
   }
   sections.sort((a, b) => (order.get(a.name) ?? 1e9) - (order.get(b.name) ?? 1e9));
-  for (const s of sections) $("story").append(el("h3", { text: s.name }), el("ul", {}, ...s.items.map((i) => i.node)));
+  for (const s of sections) $("story").append(el("div", {}, el("h3", { text: s.name }), el("ul", {}, ...s.items.map((i) => i.node))));
 }
 
 // ---- journal --------------------------------------------------------------------
@@ -195,24 +397,25 @@ const journalReady = journalHashes().then((hashes) => {
   const last = hashes.at(-1);
   const same = last === E.snapshot.journal;
   $("journal-result").replaceChildren(el("span", { class: `tag ${same ? "ok" : "no"}`, text: same ? "matches" : "differs" }),
-    " Recomputed here: ", el("code", { text: last }), el("br"), "Stored by the contract at close: ", el("code", { text: E.snapshot.journal }));
+    ` ${E.journal.length} entries. Recomputed here: `, el("code", { text: last }), el("br"), "Stored by the contract at close: ", el("code", { text: E.snapshot.journal }));
   return last;
 });
 
-// ---- live -----------------------------------------------------------------------
+// ---- live check of the recorded lockbox -----------------------------------------
 function report(title, pass, detail) {
   $("live-checks").append(el("li", {}, el("span", { class: `tag ${pass ? "ok" : "no"}`, text: pass ? "same" : "differs" }),
     el("div", {}, title, ...(detail ? [el("small", { text: detail })] : []))));
   return pass;
 }
+function verdict(kind, text) {
+  $("live-state").textContent = text;
+  $("live-state").className = `tag ${kind}`;
+  $("live-dot").className = `dot ${kind === "wait" ? "" : kind}`;
+  $("live-pill").textContent = kind === "ok" ? "Live on Stellar testnet: books equal balance, journal matches"
+    : kind === "no" ? "The live lockbox differs from the record" : "Showing the recorded run; testnet could not be reached";
+}
 async function live() {
-  await new Promise((resolve, reject) => {
-    const s = el("script", { src: SDK });
-    s.onload = resolve;
-    s.onerror = () => reject(new Error("could not load the Stellar SDK from the CDN"));
-    document.head.append(s);
-  });
-  const S = window.StellarSdk;
+  const S = await sdkReady;
   const server = new S.rpc.Server(RPC);
   const account = await server.getAccount(E.accounts.seller);
   const view = async (contract, fn, ...args) => {
@@ -249,15 +452,220 @@ async function live() {
   }
   invoices(byNumber);
   all = report("Every invoice still has the recorded amount and address", addresses) && all;
-
-  $("live-state").textContent = all ? "live: all checks pass" : "live: a check differs";
-  $("live-state").className = `tag ${all ? "ok" : "no"}`;
+  verdict(all ? "ok" : "no", all ? "live: all checks pass" : "live: a check differs");
 }
 live().catch((err) => {
-  $("live-state").textContent = "live check unavailable";
-  $("live-state").className = "tag wait";
+  verdict("wait", "live check unavailable");
   $("live-checks").append(el("li", {}, el("div", {}, "Showing the recorded run only.",
     el("small", { text: `${err.message ?? err}. Testnet is wiped from time to time; \`npm run fresh\` rebuilds everything.` }))));
+});
+
+// ---- the playground -------------------------------------------------------------
+// The steps themselves live in playground.js, which `npm run playground` also
+// runs from Node. This part only draws.
+const play = { p: null, busy: false, state: null, treasuryStart: 0n, current: null, credit: null };
+const WHO = { seller: "Seller", buyer: "Buyer", passerby: "Passer-by", treasury: "Treasury", faucet: "Faucet" };
+
+const ACTOR = { Seller: "seller", Buyer: "buyer", "Passer-by": "passerby" };
+function setStep(n, title, body, ...controls) {
+  play.actor = ACTOR[n] ?? null;
+  highlight(play.actor);
+  $("step").replaceChildren(
+    el("div", { class: "step-n", text: n }), el("h4", { text: title }),
+    ...[body].flat().map((t) => (typeof t === "string" ? el("p", { text: t }) : t)),
+    el("div", { class: "row" }, ...controls));
+  const first = $("step").querySelector("button, input");
+  if (play.p && first && document.activeElement === document.body) first.focus({ preventScroll: true });
+}
+const amountBox = (id, value) => el("label", { class: "amount" }, el("input", { id, value, inputmode: "decimal", "aria-label": "Amount in XLM" }), el("span", { text: "XLM" }));
+function button(label, kind, action) {
+  const b = el("button", { class: kind, type: "button", text: label });
+  b.addEventListener("click", () => run(action));
+  return b;
+}
+function highlight(who) {
+  for (const a of document.querySelectorAll(".actor")) a.classList.toggle("on", a.dataset.who === who);
+}
+function onEvent(e) {
+  if (e.type === "working") {
+    highlight(e.who);
+    $("busy-text").textContent = `${e.what}. Waiting for testnet…`;
+    return;
+  }
+  if (e.type === "failed") return;
+  $("log").prepend(el("li", { class: e.type === "refused" ? "refused" : "" },
+    el("span", { class: "who", text: WHO[e.who] ?? e.who }),
+    el("span", {}, e.what, ...(e.type === "refused" ? [" ", el("span", { class: "tag no", text: `refused: ${e.error}` })] : [])),
+    e.hash ? txLink(e.hash, "transaction") : el("span")));
+}
+async function run(action) {
+  if (play.busy) return;
+  play.busy = true;
+  $("oops").hidden = true;
+  $("busy").classList.add("on");
+  for (const b of $("step").querySelectorAll("button, input")) b.disabled = true;
+  try {
+    await action();
+  } catch (err) {
+    if (!err.refusal) console.error(err);
+    $("oops").textContent = err.refusal ? `The contract refused: ${err.refusal}.` : `${err.message ?? err}`;
+    $("oops").hidden = false;
+  } finally {
+    play.busy = false;
+    for (const b of $("step").querySelectorAll("button, input")) b.disabled = false;
+    highlight(play.actor);
+    $("busy").classList.remove("on");
+  }
+}
+const read = (id, S) => S.toUnits($(id).value);
+
+function drawBooks(s) {
+  const b = s?.books ?? { applied: 0n, credits: 0n, parked: 0n, reserved: 0n, swept: 0n };
+  const balance = s?.balance ?? 0n;
+  const shortfall = s?.shortfall ?? 0n;
+  const booked = b.applied + b.credits + b.parked + b.reserved;
+  const scale = balance + shortfall > booked ? balance + shortfall : booked;
+  const seg = (cls, v) => el("i", { class: cls, style: `flex: ${scale === 0n ? 0 : Number(v * 10000n / scale)} 0 0` });
+  const item = (cls, label, v) => el("div", {}, el("span", {}, el("i", { class: cls }), label), el("b", { text: money(v) }));
+  const ties = s ? s.tiesOut : true;
+  $("tie").replaceChildren(
+    el("label", {}, "Money the lockbox holds", el("b", { text: `${money(balance)} XLM` })),
+    el("div", { class: "bar" }, seg("money", balance), seg("seg-short", shortfall)),
+    el("label", {}, "What its books say that money is", el("b", { text: `${money(booked)} XLM` })),
+    el("div", { class: "bar" }, seg("seg-applied", b.applied), seg("seg-credits", b.credits), seg("seg-parked", b.parked), seg("seg-reserved", b.reserved)),
+    el("div", { class: "legend" },
+      item("seg-applied", "Applied to invoices", b.applied), item("seg-credits", "Credits owed back", b.credits),
+      item("seg-parked", "Parked, unexplained", b.parked), item("seg-reserved", "Reserved by a proposal", b.reserved)),
+    el("div", { class: "verdict" }, el("span", { class: `tag ${ties ? "ok" : "no"}`, text: ties ? "ties out" : "does not tie out" }),
+      el("span", { class: "soft", text: "Swept to the treasury so far:" }), el("span", { class: "total", text: `${money(b.swept)} XLM` })));
+
+  $("inv").replaceChildren(...(s?.invoices ?? []).map((inv) => el("div", { class: "inv" },
+    el("b", { text: `Invoice ${inv.number} ` }), el("span", { class: `tag ${inv.status === "Paid" ? "ok" : "wait"}`, text: inv.status }),
+    el("a", { class: "addr", href: explorer("contract", inv.address), target: "_blank", rel: "noopener", text: inv.address }),
+    el("dl", {},
+      el("dt", { text: "Amount" }), el("dd", { text: `${money(inv.amount)} XLM` }),
+      el("dt", { text: "Applied so far" }), el("dd", { text: `${money(inv.paid)} XLM` }),
+      el("dt", { text: "Waiting at the address" }), el("dd", { text: `${money(inv.waiting)} XLM` }),
+      el("dt", { text: "Contract at the address" }), el("dd", { text: inv.deployed ? "collector" : "none yet" }),
+      el("dt", { text: "Derived in this page" }), el("dd", { text: inv.derived === inv.address ? "same address" : "DIFFERENT" })))));
+}
+async function refresh() {
+  play.state = await play.p.state();
+  drawBooks(play.state);
+  return play.state;
+}
+
+// Each function below draws one step. What comes next depends on what the books say.
+function stepStart(S) {
+  setStep("Start", "Make a lockbox of your own",
+    "Four accounts are created and funded by the testnet faucet. The seller then deploys a lockbox whose treasury, token and collector code can never be changed.",
+    button("Start", "go", async () => {
+      $("log").replaceChildren();
+      play.p = S.createPlayground(play.sdk, {
+        code: { lockbox: C.lockbox_code, collector: C.collector_code }, onEvent,
+        loadWasm: async (name) => new Uint8Array(await (await fetch(`wasm/${name}.wasm`)).arrayBuffer()),
+      });
+      await play.p.start();
+      for (const [who, address] of Object.entries(play.p.accounts())) {
+        document.querySelector(`.actor[data-who="${who}"] [data-addr]`).replaceChildren(
+          el("a", { href: explorer("account", address), target: "_blank", rel: "noopener", text: short(address) }));
+      }
+      play.treasuryStart = (await refresh()).treasury;
+      stepInvoice(S);
+    }));
+}
+function stepInvoice(S) {
+  setStep("Seller", "Invoice the buyer",
+    ["The seller records an amount and who gets any refund. The contract answers with an address made from exactly those terms.",
+     el("p", {}, "Your lockbox: ", contractLink(play.p.lockbox, play.p.lockbox))],
+    amountBox("amt-invoice", "25"),
+    button("Record the invoice", "go", async () => {
+      play.current = await play.p.invoice(read("amt-invoice", S));
+      await refresh();
+      stepPay(S);
+    }));
+}
+function stepPay(S, due = play.current.amount) {
+  const first = due === play.current.amount;
+  setStep("Buyer", first ? "Pay the invoice's address" : "Send the rest",
+    first
+      ? ["No contract exists at that address. The buyer sends an ordinary token transfer to it and never calls the lockbox. Pay exactly, too little or too much: the books will show what each does."]
+      : [`Invoice ${play.current.number} still needs ${money(due)} XLM. The same address takes it.`],
+    amountBox("amt-pay", money(first ? due + 5n * S.UNIT : due).replace(/,/g, "")),
+    button("Send it", "go", async () => {
+      const paid = await play.p.pay(play.current.number, read("amt-pay", S));
+      await refresh();
+      stepCollect(S, paid.emptyBefore);
+    }));
+}
+function stepCollect(S, wasEmpty) {
+  const waiting = play.state.invoices.at(-1).waiting;
+  setStep("Passer-by", "Anyone can collect",
+    [`${money(waiting)} XLM is sitting at the address${wasEmpty ? ", where there is still no contract" : ""}. The lockbox has not been told. A passer-by with no role now asks it to collect: it deploys a small fixed collector at the address, pulls the balance in, and books what its own balance grew by.`],
+    button("Collect", "go", async () => {
+      await play.p.collect(play.current.number);
+      await refresh();
+      await afterCollect(S);
+    }));
+}
+async function afterCollect(S) {
+  play.credit = await play.p.creditOn(play.current.number);
+  const inv = play.state.invoices.at(-1);
+  if (play.credit) return stepRefund(S);
+  if (inv.status !== "Paid") return stepPay(S, inv.amount - inv.paid);
+  stepStray(S);
+}
+function stepRefund(S) {
+  setStep("Seller", `${money(play.credit.credit)} XLM too much came in`,
+    ["The excess is a credit on the receipt, refundable only to the customer the address names. Try both: have the seller take it, then send it back properly."],
+    button("Seller keeps it", "quiet", async () => {
+      await play.p.refundToSeller(play.credit);
+    }),
+    button("Refund the buyer", "go", async () => {
+      await play.p.refund(play.credit);
+      await refresh();
+      stepStray(S);
+    }));
+}
+function stepStray(S) {
+  setStep("Buyer", "Now send money with no invoice at all",
+    ["Sent straight to the lockbox, money has nothing to say what it is for. It is parked, never counted as applied cash, and it takes two different keys to release it to an invoice."],
+    amountBox("amt-stray", "3"),
+    button("Mis-send it", "go", async () => {
+      await play.p.missend(read("amt-stray", S));
+      await refresh();
+      stepSweep(S);
+    }),
+    button("Skip", "quiet", async () => stepSweep(S)));
+}
+function stepSweep(S) {
+  if (play.state.books.applied === 0n) return stepDone(S);
+  setStep("Passer-by", "Sweep to the treasury",
+    [`${money(play.state.books.applied)} XLM is applied cash. Anyone may sweep it, and the call has no argument for where it goes: only the treasury fixed at deployment.`],
+    button("Sweep", "go", async () => {
+      await play.p.sweep();
+      await refresh();
+      stepDone(S);
+    }));
+}
+function stepDone(S) {
+  const s = play.state;
+  setStep("Done", "The books still tie out",
+    [`The treasury received ${money(s.treasury - play.treasuryStart)} XLM. The lockbox holds ${money(s.balance)} XLM and its books account for every unit of it.`,
+     el("p", {}, "Everything you just did is on testnet: ",
+       el("a", { href: explorer("contract", play.p.lockbox), target: "_blank", rel: "noopener", text: "open your lockbox in the explorer" }), ".")],
+    button("Another invoice", "go", async () => stepInvoice(S)),
+    button("Start over", "quiet", async () => { play.p = null; play.state = null; drawBooks(null); $("log").replaceChildren(); stepStart(S); }));
+}
+
+drawBooks(null);
+setStep("Start", "Make a lockbox of your own", "Loading…");
+Promise.all([sdkReady, import("./playground.js")]).then(([sdk, S]) => {
+  play.sdk = sdk;
+  stepStart(S);
+}).catch(() => {
+  setStep("Unavailable", "The playground needs a web server",
+    "It could not load here, which happens when this file is opened straight from disk or the Stellar SDK cannot be fetched. Run `npm run serve` in the repository, or `npm run playground` for the same steps in a terminal.");
 });
 </script>
 </body>

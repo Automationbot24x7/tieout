@@ -1,67 +1,67 @@
 {
   "network": "Test SDF Network ; September 2015",
-  "created": "2026-12-21T12:58:17.018Z",
+  "created": "2026-12-21T15:03:45.564Z",
   "contracts": {
-    "lockbox": "CA26GAYJR6FZKBDV4LG55W5G4RLUTLII3EQAK2KJRYHX6ME4USHHGBJV",
-    "token": "CDGNYUU7EQ2RQHEX4UZJQZV4VXC2N5WLZNQ5GIRUXJN5L5B2G22VKBHA",
-    "other_token": "CAFRG4S63CLYIEJ45NDQSSMON2KWCXJ2XP3WIQAGSDJRXOEGJQ67DF5A",
-    "pooled_payer": "CCKG2ZFQJDX6G4WVW6BJMKLTXHJWDWLGVC7RSZV4OPVZEXBWLM7CFOAP",
-    "lockbox_code": "c970ab284ab32a9039f964c7bdac1144a7916f84b3c6b4630c3921ac87b132ca",
+    "lockbox": "CBV6TEGJR6KR2Z2KHSS67ZBC2FXRZUZVH55IUXKRKWV36SAEJZZKAZWR",
+    "token": "CCRYYHH3KG6MPOILHDWXBS4VNY3NEYHIJFLRYG5PWJOK2MPA65ILYPCG",
+    "other_token": "CA33PN223QLTZJZVH724WDCW5JKYO7SJSAQOYEXU54HHIMNQUU3JSFGU",
+    "pooled_payer": "CDKEW66BNZGHVDNFH3E4SAARS3ZCUNRGMJCVQHYT7PQ63JFFA4I3M35Y",
+    "lockbox_code": "ba27ca032e7baa303cb1181f3c37a4f225e9b294d9f5cd48345a785388b3cc73",
     "collector_code": "1c75ba99bb0fd169703308ad775301433460b0169b22ef9c8ad30ae27341e2d4",
     "pooled_payer_code": "4dfa066e67252806e45678190a9e6508b92cbe0961a0fc20b0a3957191e8098c"
   },
   "accounts": {
-    "seller": "GC4VTNJHC3TND7KC6F7A4WENAEZFKDXPVVEMWEPY2DOU3CT7OJDERXHL",
-    "treasury": "GA2IH5K3YRZ3XY6RVJ72RUSYOTVO6EFTUGX3I7RSFJGRJW4M6ZHX5557",
-    "maker": "GBDEUQU5UHVBFI4WD3GL6SAAWEAUIU2GVOSPDWK5Q5UN2LTTXNLFILTM",
-    "checker": "GDM7NEV6FSAWNQXZ2ZHYWHJODO2LAL7HXBWADSUNVGCBGO4A34MTPOZS",
-    "issuer": "GDKZTEYMKKTYFUWZSZ3STIAGZU44SI54H2Q75O7FHBZ2CU2EBNV75R6L",
-    "buyerA": "GCLWBML2Z5YIA3ZTTCG65ZVXKNA2N7ARCDNFWMGLR25WO7PCZ65N4M3X",
-    "buyerB": "GDQNOEJAJZDPHPYPUIALGEJYL4IVYUGE7MEIH6HPV3IWOD3EY5EOJSRX",
-    "buyerC": "GBTJ2YRE455ADNTRPVKPL55KFBJ6OKZUQ4LPDTSKLXWGTVQCW4G6L7PM",
-    "poolOwner": "GBZXSPLXLIGBRNPJLTGT4DGTSKBK3GCA3A2O2CVMLLJNLVAUGPZKTX2N",
-    "stranger": "GAY6AGNNC4Q3U3PR4B76ULI7O7M3PHGKUI5ZA4Z55MIPMRGDU7GO7MJX"
+    "seller": "GAQFSSZJAZUHMDH242O6LF2K4O6XHINZF76U52WZPPKQGLQI322KLN6Z",
+    "treasury": "GBQHHE5DE4GWDRFNPIZ7OJY264L6FN6AR3VK6M4GMTDZC27H5TK5RE5Z",
+    "maker": "GDXY2JC3G65MOB4TC27IIY2BGUQA5CIET5R4WHOW4KDQLL32YPWQANXO",
+    "checker": "GBUUC7MDDG3HCD44AWIF7XMTTWCI2NG7ICX3DWROEWAIH4NGAR63TLHT",
+    "issuer": "GBAYS4ASITXVGGL4HUKFOQKTT6HHPAJRLVRGRHW6VBF6LMFUYQYVULVC",
+    "buyerA": "GDJQZ2BEHGQ462CFPKJ5FHLQT5A6ILSO7K67UBKWA6JTLWA7YWIOWOBB",
+    "buyerB": "GB5Z3DTQOLZ35O2EXR35AOSFG5ITI3GHIZW5G6IFDDWKM7WZD2JQUZEW",
+    "buyerC": "GCEMCDZGJZWPBHSAUXEXSBSG6RBGHHWPNODAEL3FLUDMF4S5RWBLOSOC",
+    "poolOwner": "GBHVJOVKAAE35ZP2B6RIDJ35EVJX4H3CN6CNJLJDHUMB7TGX3YGJUXEF",
+    "stranger": "GCAZAKHTVS6URUONQ6BYCQGLLN6Y44H7HMCRZC2SYBJPZQIZVJH7TVOD"
   },
-  "deployed_at_ledger": 6366814,
+  "deployed_at_ledger": 6368313,
   "invoices": [
     {
       "invoice": 1,
       "amount": "1000000000",
-      "customer": "GCLWBML2Z5YIA3ZTTCG65ZVXKNA2N7ARCDNFWMGLR25WO7PCZ65N4M3X",
+      "customer": "GDJQZ2BEHGQ462CFPKJ5FHLQT5A6ILSO7K67UBKWA6JTLWA7YWIOWOBB",
       "customer_id": null,
-      "address": "CCPRSM25AOCIF2PVA4VPGCACQCFAC4AM4TUYRXCWC4FAMXSOI2JKDHPP",
+      "address": "CDN66FKSEOVIQDODDTE4HTSCELORG5Y53343N573TLC3IDT52VGBJCBU",
       "collector": false
     },
     {
       "invoice": 2,
       "amount": "5000000000",
-      "customer": "GDQNOEJAJZDPHPYPUIALGEJYL4IVYUGE7MEIH6HPV3IWOD3EY5EOJSRX",
+      "customer": "GB5Z3DTQOLZ35O2EXR35AOSFG5ITI3GHIZW5G6IFDDWKM7WZD2JQUZEW",
       "customer_id": null,
-      "address": "CDG242226MZJVJOKWRK7TOZFGNGDGUE64CZ5O7ULL7XN76SMEUU244S6",
+      "address": "CB3Z3EXAI6PORL3BBEBVAKMZ7P52UKTKRS2KW72R7MAX3QAUF2LNM3SL",
       "collector": true
     },
     {
       "invoice": 5,
       "amount": "3000000000",
-      "customer": "GDQNOEJAJZDPHPYPUIALGEJYL4IVYUGE7MEIH6HPV3IWOD3EY5EOJSRX",
+      "customer": "GB5Z3DTQOLZ35O2EXR35AOSFG5ITI3GHIZW5G6IFDDWKM7WZD2JQUZEW",
       "customer_id": null,
-      "address": "CDCZG4CN33C5B25OCD372ASAK7WEPWMXOIWCRA22OXN3R5KY4RWKORGM",
+      "address": "CCFEIRWRK2PGZWVPYYECDOBP27I6MUDQUUWXCFNPPKAAAKXAFQZCUIHL",
       "collector": true
     },
     {
       "invoice": 3,
       "amount": "9000000000",
-      "customer": "CCKG2ZFQJDX6G4WVW6BJMKLTXHJWDWLGVC7RSZV4OPVZEXBWLM7CFOAP",
+      "customer": "CDKEW66BNZGHVDNFH3E4SAARS3ZCUNRGMJCVQHYT7PQ63JFFA4I3M35Y",
       "customer_id": "9007199254740993",
-      "address": "CDIGH7PDUST5JPAZGZUWXZGQZTQHUW6DFN5MU5NA7WLHBSGX3EZNU4SM",
+      "address": "CBNVSW5BBFZ2ZGGHAONWJVTV2E33MWLCR26D6NH3BR3Y26R6EJC272TO",
       "collector": false
     },
     {
       "invoice": 4,
       "amount": "2500000000",
-      "customer": "GBTJ2YRE455ADNTRPVKPL55KFBJ6OKZUQ4LPDTSKLXWGTVQCW4G6L7PM",
+      "customer": "GCEMCDZGJZWPBHSAUXEXSBSG6RBGHHWPNODAEL3FLUDMF4S5RWBLOSOC",
       "customer_id": null,
-      "address": "CDGDLUVGKCV6PX4XI4L2J6PYEOGEAGBN2C3LFTQD7O64H5NXTTUIEJB5",
+      "address": "CDW2P2WUUIA7VLJ3CLSVKBHRVB5KPPJD2K5H3V55BXJCXRNXROPGHWMT",
       "collector": false
     }
   ],
@@ -71,258 +71,276 @@
       "key": "create_invoice",
       "section": "Route 1: a signed pay link",
       "title": "Seller records invoice 1 for 100 TUSD",
-      "tx": "19a2298cf62f8a284b8506c0296bb04a94126af35c4a4c295fb8968cea85edac",
-      "ledger": 6366817,
-      "fee_stroops": "1179071"
+      "tx": "a78aa6e5c93ae875e454b09edb752b4569b915423dbb4c0f77772d12ac901610",
+      "ledger": 6368316,
+      "fee_stroops": "1198323"
     },
     {
       "n": 2,
       "key": "pay",
       "section": "Route 1: a signed pay link",
       "title": "Buyer A pays invoice 1 exactly, in one signed call",
-      "tx": "b00e5abe291451041a9757cdcd17f36696857621033f9fc8ecbaef3874e55104",
-      "ledger": 6366818,
-      "fee_stroops": "2148256"
+      "tx": "a827f5d6a1c67a6a7f2baf9f1548ecadd3a8d09339c384e4890ef0ce021e831f",
+      "ledger": 6368317,
+      "fee_stroops": "2179301"
     },
     {
       "n": 3,
       "key": "create_invoice",
-      "section": "Route 2: a plain transfer, as a bank or an exchange would send it",
+      "section": "Route 2: a transfer to the invoice's own address, with no call to the lockbox",
       "title": "Seller records invoice 2 for 500 TUSD",
-      "tx": "b51c52fc342d56fa8797b123968139387c39f4f280c21397d7d2a0b5fd037fc8",
-      "ledger": 6366819,
-      "fee_stroops": "1179071"
+      "tx": "29d0850fc9ee501c932230f24cc80b0ad338327d66a26fa8ffba903d35dec2e6",
+      "ledger": 6368318,
+      "fee_stroops": "1198330"
     },
     {
       "n": 4,
       "key": "transfer",
-      "section": "Route 2: a plain transfer, as a bank or an exchange would send it",
+      "section": "Route 2: a transfer to the invoice's own address, with no call to the lockbox",
       "title": "Buyer B sends 500 TUSD to the invoice address. Nothing is deployed there",
-      "tx": "59110f66925b6deb731a663c770766cfcd188456e4426162b29ee6eeca018ef5",
-      "ledger": 6366820,
-      "fee_stroops": "809972"
+      "tx": "24189c117797129d86669bef7e5f0841e5bc67b7a65136325463f5ea5f1c9208",
+      "ledger": 6368319,
+      "fee_stroops": "821638"
     },
     {
       "n": 5,
       "key": "collect_first",
-      "section": "Route 2: a plain transfer, as a bank or an exchange would send it",
+      "section": "Route 2: a transfer to the invoice's own address, with no call to the lockbox",
       "title": "A stranger collects invoice 2. No signature from seller or buyer",
-      "tx": "467e69ee6cf484c9b7045f0f8802b03f36054567b6adc7f1931c23d7f46896e0",
-      "ledger": 6366822,
-      "fee_stroops": "2005069"
+      "tx": "1185a94cb1637af2e3b0df5e0490467d21f64485ae8666e4736b65b0b72a5bfa",
+      "ledger": 6368321,
+      "fee_stroops": "2034959"
     },
     {
       "n": 6,
       "key": "create_invoice",
       "section": "The wrong currency lands on an invoice address",
       "title": "Seller records invoice 5 for 300 TUSD",
-      "tx": "367a86f172b68aef525c99f65bcbf6d959f42f304c25575039343759691c4f40",
-      "ledger": 6366824,
-      "fee_stroops": "1179071"
+      "tx": "b592b6d3acc271f7de44da01beab4b359ce34af834136663271c34b965604e12",
+      "ledger": 6368323,
+      "fee_stroops": "1198877"
     },
     {
       "n": 7,
       "key": null,
       "section": "The wrong currency lands on an invoice address",
       "title": "Buyer B sends 75 TEUR, the wrong currency, to invoice 5's address",
-      "tx": "1706afb378a2820497396ef029d5f5ee3d3b80cbb14da39ed5721740a650c10b",
-      "ledger": 6366825,
-      "fee_stroops": "809972"
+      "tx": "09f4e83b3dade848a656ac772a3592b78207a857e964b20b0e1c1e942fb32607",
+      "ledger": 6368324,
+      "fee_stroops": "822012"
     },
     {
       "n": 8,
       "key": "rescue",
       "section": "The wrong currency lands on an invoice address",
       "title": "A stranger sends the 75 TEUR back to Buyer B, the customer that address commits to",
-      "tx": "0ada7dc37f2353a9e8001e3c925a17fc2f4fcdb3e7bb2c825adc53002ae8fad5",
-      "ledger": 6366826,
-      "fee_stroops": "1447571"
+      "tx": "b13335dcc35279771558cb327c796fee7e311592af1e891353b764feaf8251d6",
+      "ledger": 6368325,
+      "fee_stroops": "1471179"
     },
     {
       "n": 9,
       "key": null,
-      "section": "Two part payments to one address",
-      "title": "Buyer B sends 120 TUSD of the 300 due on invoice 5",
-      "tx": "0008ac8d5b573e34cf4bbae9a5b82ecdb83775ee8100975c45979e8f8e23d2a3",
-      "ledger": 6366827,
-      "fee_stroops": "809972"
+      "section": "Money sent to an address for an invoice the seller never recorded",
+      "title": "Buyer B works out an address for invoice 6, which does not exist, and sends 40 TUSD to it",
+      "tx": "d88179df38eb8e74518306ebc8d1916b41065efdce8b5034487192aa14df1246",
+      "ledger": 6368326,
+      "fee_stroops": "822012"
     },
     {
       "n": 10,
-      "key": null,
-      "section": "Two part payments to one address",
-      "title": "Anyone collects: invoice 5 is part paid",
-      "tx": "b430678187a32d6dfa20d15a024c4b4f0e63de1bca15dfbd6ae6a161ea5e5c5c",
-      "ledger": 6366828,
-      "fee_stroops": "1386638"
+      "key": "rescue_unrecorded",
+      "section": "Money sent to an address for an invoice the seller never recorded",
+      "title": "A stranger sends the 40 TUSD back to Buyer B, the customer that address was derived for",
+      "tx": "58c054cd5311d99b63ed509fbd730c8ea36c899d4bdcbf281ea43f28c1c8a02c",
+      "ledger": 6368327,
+      "fee_stroops": "653909"
     },
     {
       "n": 11,
       "key": null,
       "section": "Two part payments to one address",
-      "title": "Buyer B sends the other 180 TUSD to the same address",
-      "tx": "ab089a4b92213b4cffc3afc504c28e5ac452abe7edbc92de47fa970af18fbea3",
-      "ledger": 6366829,
-      "fee_stroops": "6534"
+      "title": "Buyer B sends 120 TUSD of the 300 due on invoice 5",
+      "tx": "9e9256f2cb5a703e0d93a258f12b81054e9a1b16f181d74d8176bff4bb1806bd",
+      "ledger": 6368328,
+      "fee_stroops": "822012"
     },
     {
       "n": 12,
-      "key": "collect_again",
+      "key": null,
       "section": "Two part payments to one address",
-      "title": "Collected again through the collector already there",
-      "tx": "31de277f8cebe698f02fae02fd4f223d727d9cbe29ff0f94f204846df8ddb0f9",
-      "ledger": 6366830,
-      "fee_stroops": "1372327"
+      "title": "Anyone collects: invoice 5 is part paid",
+      "tx": "59a28c6542ac87515eea443824bec9f40c9aab6bc4994a4c072ffbdbefaed0be",
+      "ledger": 6368329,
+      "fee_stroops": "1407283"
     },
     {
       "n": 13,
-      "key": "create_invoice",
-      "section": "A pooled payer overpays, and the refund finds its customer",
-      "title": "Seller records invoice 3 for 900 TUSD",
-      "tx": "781b7b3d2da7997fbca09f59fd16c038a5b2b601085f8acaa3f940d6dee0537b",
-      "ledger": 6366831,
-      "fee_stroops": "1193469"
-    },
-    {
-      "n": 14,
-      "key": "pooled_pay",
-      "section": "A pooled payer overpays, and the refund finds its customer",
-      "title": "The pooled contract pays 950 TUSD for its customer, 50 too much",
-      "tx": "06c8ba5dcfcc086b802e1923d2907887a403164303fe154114d982291f5ac0f1",
-      "ledger": 6366832,
-      "fee_stroops": "1358613"
-    },
-    {
-      "n": 15,
-      "key": "refund",
-      "section": "A pooled payer overpays, and the refund finds its customer",
-      "title": "Seller refunds 50 TUSD to the pooled contract's address for that customer",
-      "tx": "de54328a24df21aa4ccde4bb56f02be3564d9a8c74c53658570bbe13014c69dc",
-      "ledger": 6366834,
-      "fee_stroops": "428258"
-    },
-    {
-      "n": 16,
-      "key": "create_invoice",
-      "section": "Money sent to the lockbox itself is parked until two people agree",
-      "title": "Seller records invoice 4 for 250 TUSD",
-      "tx": "ad4d59c8b2b4708ff94a764c5e27dbbcd4e59c54f9d7d8377b998723db8d45c6",
-      "ledger": 6366835,
-      "fee_stroops": "1179071"
-    },
-    {
-      "n": 17,
-      "key": "stray",
-      "section": "Money sent to the lockbox itself is parked until two people agree",
-      "title": "Buyer C sends 250 TUSD straight to the lockbox instead of the invoice address",
-      "tx": "0365a6cc150419ed55c85255cf063147c695bc7426292cf98bc0295a80ee2f15",
-      "ledger": 6366836,
-      "fee_stroops": "6718"
-    },
-    {
-      "n": 18,
-      "key": "propose",
-      "section": "Money sent to the lockbox itself is parked until two people agree",
-      "title": "Maker proposes: that transfer pays invoice 4",
-      "tx": "ce3c66fc83114a3ad29eece1084ced48acc1ebb102a73648dba4608c7c04b093",
-      "ledger": 6366837,
-      "fee_stroops": "752516"
-    },
-    {
-      "n": 19,
-      "key": "approve",
-      "section": "Money sent to the lockbox itself is parked until two people agree",
-      "title": "Checker, a different key, approves",
-      "tx": "244ba85d3742f945143baf915831a5eec70dcd6ce30be8d8cab1b03b542798cc",
-      "ledger": 6366839,
-      "fee_stroops": "1845901"
-    },
-    {
-      "n": 20,
       "key": null,
-      "section": "Money sent to the lockbox itself is parked until two people agree",
-      "title": "Someone sends one ten-millionth of a dollar to the lockbox to disturb it",
-      "tx": "41be7ad069c37830d14f95ec105d5fad98353ec8ee7522ca2b9792217bcb8958",
-      "ledger": 6366840,
+      "section": "Two part payments to one address",
+      "title": "Buyer B sends the other 180 TUSD to the same address",
+      "tx": "2f7f1fc35ff58ad96bea9ae507a78239cf647f820641a8a37084ff5a8eb7833b",
+      "ledger": 6368330,
       "fee_stroops": "6534"
     },
     {
+      "n": 14,
+      "key": "collect_again",
+      "section": "Two part payments to one address",
+      "title": "Collected again through the collector already there",
+      "tx": "0fdbf66aa99b8792df984f8c52a84da64cc9fac3fb1462182a82aa0de7705716",
+      "ledger": 6368331,
+      "fee_stroops": "1392758"
+    },
+    {
+      "n": 15,
+      "key": "create_invoice",
+      "section": "A pooled payer overpays, and the refund finds its customer",
+      "title": "Seller records invoice 3 for 900 TUSD",
+      "tx": "900ce4986cd5f0f87a3a7bb5faffeaf1e6510e367e0cbe4d6867c24ec24b515a",
+      "ledger": 6368332,
+      "fee_stroops": "1213489"
+    },
+    {
+      "n": 16,
+      "key": "pooled_pay",
+      "section": "A pooled payer overpays, and the refund finds its customer",
+      "title": "The pooled contract pays 950 TUSD for its customer, 50 too much",
+      "tx": "a6e6f436e0930382777295cca7e80b605595e4384c210bcd91becc1370ebaeca",
+      "ledger": 6368333,
+      "fee_stroops": "1378826"
+    },
+    {
+      "n": 17,
+      "key": "refund",
+      "section": "A pooled payer overpays, and the refund finds its customer",
+      "title": "Seller refunds the credit to the pooled contract's address for that customer",
+      "tx": "2ff3c3a4e63c1bf0237909791a08263f9c18958c79209e11a48e9eafea43f679",
+      "ledger": 6368335,
+      "fee_stroops": "594410"
+    },
+    {
+      "n": 18,
+      "key": "create_invoice",
+      "section": "Money sent to the lockbox itself is parked until two people agree",
+      "title": "Seller records invoice 4 for 250 TUSD",
+      "tx": "e4a684d65fed660f7231781117f947af5cf8f6959162d6f6d0e287079ecfb6df",
+      "ledger": 6368336,
+      "fee_stroops": "1198877"
+    },
+    {
+      "n": 19,
+      "key": "stray",
+      "section": "Money sent to the lockbox itself is parked until two people agree",
+      "title": "Buyer C sends 250 TUSD straight to the lockbox instead of the invoice address",
+      "tx": "db9fbae1aaf28a1357ecbefb50a8b30320bbe0cf521b469c94c75b919f4cb0dd",
+      "ledger": 6368337,
+      "fee_stroops": "6718"
+    },
+    {
+      "n": 20,
+      "key": "propose",
+      "section": "Money sent to the lockbox itself is parked until two people agree",
+      "title": "Maker proposes: that transfer pays invoice 4",
+      "tx": "6a2fe82d6512a33507a85241378fea7a8fc835737fb6744abf2fb8014f74ad96",
+      "ledger": 6368339,
+      "fee_stroops": "763699"
+    },
+    {
       "n": 21,
-      "key": "sweep",
-      "section": "Applied cash goes to the treasury, and only there",
-      "title": "Anyone sweeps: 2050 TUSD of applied cash moves to the treasury",
-      "tx": "6421e57a26a77902dc11646ebb9a965876410ff78afd9123183b7ac4e9b6cdf0",
-      "ledger": 6366841,
-      "fee_stroops": "8774"
+      "key": "approve",
+      "section": "Money sent to the lockbox itself is parked until two people agree",
+      "title": "Checker, a different key, approves exactly that proposal",
+      "tx": "755c88b7732842b4c033bebbd5644a4551899a582feb859e6d3459854128af9a",
+      "ledger": 6368342,
+      "fee_stroops": "1917148"
     },
     {
       "n": 22,
       "key": null,
-      "section": "The issuer claws back part of a customer's credit",
-      "title": "Buyer A pays 10 TUSD against invoice 1, already paid: all of it is credit",
-      "tx": "55dd04be143bd306c5056ed02ac3013e7bef7c5c5b168b2d238c928d5e2cf347",
-      "ledger": 6366842,
-      "fee_stroops": "1344824"
+      "section": "Money sent to the lockbox itself is parked until two people agree",
+      "title": "Someone sends one ten-millionth of a dollar to the lockbox to disturb it",
+      "tx": "fbc5695f884f295f7dc105a223ecacbbc3ca6ff87f41e7577565bc86b8f4bbf8",
+      "ledger": 6368344,
+      "fee_stroops": "6534"
     },
     {
       "n": 23,
-      "key": "clawback",
-      "section": "The issuer claws back part of a customer's credit",
-      "title": "The issuer claws 4 TUSD back out of the lockbox",
-      "tx": "afa8fe8255d582bfd895da758810dab287afcd1698b3718c464e672344e3ac4f",
-      "ledger": 6366843,
-      "fee_stroops": "3934"
+      "key": "sweep",
+      "section": "Applied cash goes to the treasury, and only there",
+      "title": "Anyone sweeps: 2050 TUSD of applied cash moves to the treasury",
+      "tx": "5cd0e69f179bb2fefc0f1dacf1939c8800ff4d107539f975f90031598438d6a0",
+      "ledger": 6368345,
+      "fee_stroops": "8777"
     },
     {
       "n": 24,
-      "key": "cover",
+      "key": null,
       "section": "The issuer claws back part of a customer's credit",
-      "title": "The seller covers the 4 TUSD from its own funds; the loss and its cure are both in the journal",
-      "tx": "7b34928b26af7f271ae670b03770c11cedfa5a473f283f43e380379272c652dc",
-      "ledger": 6366845,
-      "fee_stroops": "9717"
+      "title": "Buyer A pays 10 TUSD against invoice 1, already paid: all of it is credit",
+      "tx": "64d839e740acd120272fe49708d80320fc8f4e43db1b240470c362e452f5c52d",
+      "ledger": 6368347,
+      "fee_stroops": "1364822"
     },
     {
       "n": 25,
-      "key": null,
+      "key": "clawback",
       "section": "The issuer claws back part of a customer's credit",
-      "title": "Buyer A pulls the 10 TUSD credit back without the seller",
-      "tx": "90756f9becf11cd9ec0be0515ab88e00901e1d46dfca8b9c2b71124edc51d6fd",
-      "ledger": 6366846,
-      "fee_stroops": "428719"
+      "title": "The issuer claws 4 TUSD back out of the lockbox",
+      "tx": "cf2f74d28c94a64702491b337bf7cb3616c884f0337e80203436a5d029b7364c",
+      "ledger": 6368348,
+      "fee_stroops": "3934"
     },
     {
       "n": 26,
+      "key": "cover",
+      "section": "The issuer claws back part of a customer's credit",
+      "title": "The seller covers the loss from its own funds; the loss and its cure are both in the journal",
+      "tx": "f992d58056dfdaaf53b9b44e48312de47fbbb4fe8ce8ea3d6092d829f20315a5",
+      "ledger": 6368350,
+      "fee_stroops": "10352"
+    },
+    {
+      "n": 27,
+      "key": null,
+      "section": "The issuer claws back part of a customer's credit",
+      "title": "Buyer A pulls the 10 TUSD credit back without the seller",
+      "tx": "a5ba9efc5f5355264770db8ef1857a97c8e353170d97b7d036eb73a9b3a63b2b",
+      "ledger": 6368351,
+      "fee_stroops": "594869"
+    },
+    {
+      "n": 28,
       "key": "close",
       "section": "The seller closes the period; the contract certifies its own books",
       "title": "Seller closes period 1",
-      "tx": "7830eb470a21eaa0aafbbee1d56a36680364c1de125b526579904d9de6888a48",
-      "ledger": 6366847,
-      "fee_stroops": "1581981"
+      "tx": "b299f1ff20b11ef2c89c4aff612db76a53d1099801e777eec9ec633075f9edf6",
+      "ledger": 6368352,
+      "fee_stroops": "1605633"
     }
   ],
   "refused": [
     {
-      "section": "Route 2: a plain transfer, as a bank or an exchange would send it",
+      "section": "Route 2: a transfer to the invoice's own address, with no call to the lockbox",
       "title": "A stranger collects invoice 1, whose address is empty",
       "call": "collect",
       "how": "simulation",
       "error": "NothingToCollect"
     },
     {
-      "section": "Route 2: a plain transfer, as a bank or an exchange would send it",
+      "section": "Route 2: a transfer to the invoice's own address, with no call to the lockbox",
       "title": "A stranger calls the collector directly to divert the money",
       "call": "sweep",
       "how": "on chain",
       "error": "authorisation failed",
-      "hash": "f83ead7cb949dadbd2dc05251cb9a3a21fdc98cfba831aab3250405031a407e7"
+      "hash": "50e56b8b3893a2c7fc4ca9c167337f66cc2c69c57160186c77410fc0157fd9ad"
     },
     {
       "section": "The wrong currency lands on an invoice address",
-      "title": "Seller sends the euros to the seller's own address",
+      "title": "Seller tries to send the euros to the seller's own address",
       "call": "rescue",
       "how": "simulation",
-      "error": "WrongRecipient"
+      "error": "NothingToCollect"
     },
     {
       "section": "The wrong currency lands on an invoice address",
@@ -330,6 +348,20 @@
       "call": "rescue",
       "how": "simulation",
       "error": "WrongToken"
+    },
+    {
+      "section": "Money sent to an address for an invoice the seller never recorded",
+      "title": "Anyone collects invoice 6",
+      "call": "collect",
+      "how": "simulation",
+      "error": "InvoiceNotFound"
+    },
+    {
+      "section": "Money sent to an address for an invoice the seller never recorded",
+      "title": "A stranger sends that money to the stranger's own address",
+      "call": "rescue",
+      "how": "simulation",
+      "error": "NothingToCollect"
     },
     {
       "section": "A pooled payer overpays, and the refund finds its customer",
@@ -344,13 +376,6 @@
       "call": "refund",
       "how": "simulation",
       "error": "WrongRecipient"
-    },
-    {
-      "section": "A pooled payer overpays, and the refund finds its customer",
-      "title": "Seller refunds more than the credit",
-      "call": "refund",
-      "how": "simulation",
-      "error": "ExceedsCredit"
     },
     {
       "section": "A pooled payer overpays, and the refund finds its customer",
@@ -379,7 +404,14 @@
       "call": "approve",
       "how": "on chain",
       "error": "authorisation failed",
-      "hash": "7af53682fe95ff5d7ee934909f2349ff76551f0c384b5cfe0cff8e7c860f5b2e"
+      "hash": "1997419e9e6e0d9de05f007c42f169131258524c76bbcf11cc5f0656573f7dfc"
+    },
+    {
+      "section": "Money sent to the lockbox itself is parked until two people agree",
+      "title": "Checker approves, naming a different amount from the one proposed",
+      "call": "approve",
+      "how": "simulation",
+      "error": "ProposalChanged"
     },
     {
       "section": "Money sent to the lockbox itself is parked until two people agree",
@@ -415,13 +447,6 @@
       "call": "close",
       "how": "simulation",
       "error": "Shortfall"
-    },
-    {
-      "section": "The issuer claws back part of a customer's credit",
-      "title": "Seller covers more than is missing",
-      "call": "cover",
-      "how": "simulation",
-      "error": "ExceedsShortfall"
     }
   ],
   "checks": [
@@ -429,7 +454,7 @@
       "section": "Route 1: a signed pay link",
       "title": "invoice 1 address, computed offline, equals the contract's",
       "pass": true,
-      "detail": "CCPRSM25AOCIF2PVA4VPGCACQCFAC4AM4TUYRXCWC4FAMXSOI2JKDHPP"
+      "detail": "CDN66FKSEOVIQDODDTE4HTSCELORG5Y53343N573TLC3IDT52VGBJCBU"
     },
     {
       "section": "Route 1: a signed pay link",
@@ -438,19 +463,19 @@
       "detail": ""
     },
     {
-      "section": "Route 2: a plain transfer, as a bank or an exchange would send it",
+      "section": "Route 2: a transfer to the invoice's own address, with no call to the lockbox",
       "title": "invoice 2 address, computed offline, equals the contract's",
       "pass": true,
-      "detail": "CDG242226MZJVJOKWRK7TOZFGNGDGUE64CZ5O7ULL7XN76SMEUU244S6"
+      "detail": "CB3Z3EXAI6PORL3BBEBVAKMZ7P52UKTKRS2KW72R7MAX3QAUF2LNM3SL"
     },
     {
-      "section": "Route 2: a plain transfer, as a bank or an exchange would send it",
+      "section": "Route 2: a transfer to the invoice's own address, with no call to the lockbox",
       "title": "500 TUSD waits at the address; the books have not moved",
       "pass": true,
       "detail": ""
     },
     {
-      "section": "Route 2: a plain transfer, as a bank or an exchange would send it",
+      "section": "Route 2: a transfer to the invoice's own address, with no call to the lockbox",
       "title": "invoice 2 is Paid from the transfer alone",
       "pass": true,
       "detail": ""
@@ -459,11 +484,17 @@
       "section": "The wrong currency lands on an invoice address",
       "title": "invoice 5 address, computed offline, equals the contract's",
       "pass": true,
-      "detail": "CDCZG4CN33C5B25OCD372ASAK7WEPWMXOIWCRA22OXN3R5KY4RWKORGM"
+      "detail": "CCFEIRWRK2PGZWVPYYECDOBP27I6MUDQUUWXCFNPPKAAAKXAFQZCUIHL"
     },
     {
       "section": "The wrong currency lands on an invoice address",
       "title": "Buyer B holds all 100 TEUR again",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "section": "Money sent to an address for an invoice the seller never recorded",
+      "title": "Buyer B holds the 40 TUSD again, and the lockbox's books never moved",
       "pass": true,
       "detail": ""
     },
@@ -477,11 +508,17 @@
       "section": "A pooled payer overpays, and the refund finds its customer",
       "title": "invoice 3 address, computed offline, equals the contract's",
       "pass": true,
-      "detail": "CDIGH7PDUST5JPAZGZUWXZGQZTQHUW6DFN5MU5NA7WLHBSGX3EZNU4SM"
+      "detail": "CBNVSW5BBFZ2ZGGHAONWJVTV2E33MWLCR26D6NH3BR3Y26R6EJC272TO"
     },
     {
       "section": "A pooled payer overpays, and the refund finds its customer",
       "title": "50 TUSD is recorded as credit owed to that customer",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "section": "A pooled payer overpays, and the refund finds its customer",
+      "title": "asked for 60 TUSD, the lockbox sent the 50 that was owed",
       "pass": true,
       "detail": ""
     },
@@ -495,7 +532,7 @@
       "section": "Money sent to the lockbox itself is parked until two people agree",
       "title": "invoice 4 address, computed offline, equals the contract's",
       "pass": true,
-      "detail": "CDGDLUVGKCV6PX4XI4L2J6PYEOGEAGBN2C3LFTQD7O64H5NXTTUIEJB5"
+      "detail": "CDW2P2WUUIA7VLJ3CLSVKBHRVB5KPPJD2K5H3V55BXJCXRNXROPGHWMT"
     },
     {
       "section": "Money sent to the lockbox itself is parked until two people agree",
@@ -524,6 +561,12 @@
     {
       "section": "The issuer claws back part of a customer's credit",
       "title": "the lockbox reports a shortfall of 4 TUSD",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "section": "The issuer claws back part of a customer's credit",
+      "title": "signed for 5 TUSD, the lockbox kept the 4 that were missing and sent 1 straight back",
       "pass": true,
       "detail": ""
     },
@@ -563,12 +606,12 @@
     "credits": "0",
     "entries": "14",
     "journal": "caab9e43e0b112c3ea4dde2ccb54d40157dcc99f465eb5a44aec07af08014639",
-    "ledger": 6366847,
+    "ledger": 6368352,
     "parked": "1",
     "period": 1,
     "receipts": "7",
     "swept": "20500000000",
-    "timestamp": "1797857891"
+    "timestamp": "1797865417"
   },
   "journal": [
     {
@@ -673,36 +716,38 @@
   "requests": [
     {
       "receipt": "5",
+      "caller": "GAQFSSZJAZUHMDH242O6LF2K4O6XHINZF76U52WZPPKQGLQI322KLN6Z",
       "request": 1
     },
     {
       "receipt": "7",
+      "caller": "GDJQZ2BEHGQ462CFPKJ5FHLQT5A6ILSO7K67UBKWA6JTLWA7YWIOWOBB",
       "request": 1
     }
   ],
   "released": [
     {
-      "tx": "0365a6cc150419ed55c85255cf063147c695bc7426292cf98bc0295a80ee2f15",
+      "tx": "db9fbae1aaf28a1357ecbefb50a8b30320bbe0cf521b469c94c75b919f4cb0dd",
       "index": 0
     }
   ],
   "lifetime": {
     "days": 90,
-    "until_ledger": 7922049,
+    "until_ledger": 7923555,
     "transactions": [
       {
         "what": "contracts",
         "entries": 9,
-        "tx": "19c3ab4ef7a26fd7916c373c5d7947e22835c1a2ed9e14aad5f1295eabc65485",
-        "ledger": 6366849,
-        "fee_stroops": "20373315"
+        "tx": "83b2a2a2e4705922a1b3877cc909280cd9c9aa9e1ecfecfc2b45a9ac7c3cea46",
+        "ledger": 6368355,
+        "fee_stroops": "1702020133"
       },
       {
         "what": "records",
         "entries": 17,
-        "tx": "022f07b523a364549f0ce5d0898736bf3c31c5e88474b8ab5483484d060f8aa9",
-        "ledger": 6366850,
-        "fee_stroops": "38060699"
+        "tx": "bcfafe5e7bd7856f6d6f643728536cbc51554976039b73901e289ecc26311c78",
+        "ledger": 6368356,
+        "fee_stroops": "39327312"
       }
     ]
   }

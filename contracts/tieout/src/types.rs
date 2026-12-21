@@ -22,7 +22,8 @@ pub enum Error {
     NotAuthorized = 8,
     /// `to` is not exactly the recorded recipient, including its ID.
     WrongRecipient = 9,
-    ExceedsCredit = 10,
+    /// The receipt has no credit left to refund.
+    NoCredit = 10,
     /// This refund request ID has been used.
     RequestUsed = 11,
     /// An issuer clawed money out of the lockbox. Nothing may leave until
@@ -31,7 +32,8 @@ pub enum Error {
     /// A proposal citing this transfer is already waiting.
     ProposalExists = 13,
     ProposalNotFound = 14,
-    /// This transfer has already been released.
+    /// This transfer has already backed releases up to the amount first
+    /// approved against it.
     EvidenceUsed = 15,
     ExceedsParked = 16,
     /// The invoice owes nothing, so nothing can be released to it.
@@ -42,10 +44,14 @@ pub enum Error {
     TooMany = 19,
     /// Only an open or partly paid invoice can be cancelled.
     InvoiceNotOpen = 20,
-    /// `rescue` is for other tokens. The lockbox's own token is collected.
+    /// The lockbox's own token at a recorded invoice's address is collected,
+    /// not sent back.
     WrongToken = 21,
-    /// `cover` takes no more than the shortfall.
-    ExceedsShortfall = 22,
+    /// There is no shortfall to cover.
+    NoShortfall = 22,
+    /// The proposal is not the one the checker approved: its invoice or
+    /// amount differs.
+    ProposalChanged = 23,
 }
 
 /// Fixed at deployment. Nothing in the contract can change it.
@@ -108,7 +114,8 @@ pub struct Invoice {
     /// The customer's sub-account ID, if the customer is a pooled wallet.
     pub customer_id: Option<u64>,
     pub status: InvoiceStatus,
-    /// Whether a collector has been deployed at the invoice address.
+    /// Whether a collector has been deployed at the invoice address, as of
+    /// the last call that touched this invoice.
     pub collector: bool,
 }
 
@@ -180,9 +187,11 @@ pub enum Key {
     Books,
     Invoice(u64),
     Receipt(u64),
-    /// A refund request: receipt number, then the caller's request number.
-    Request(u64, u64),
+    /// A refund request: receipt number, who asked, and their request number.
+    Request(u64, Address, u64),
     Proposal(BytesN<32>, u32),
+    /// How much a cited transfer can still back: what was first approved
+    /// against it, less everything applied since.
     Released(BytesN<32>, u32),
     Snapshot(u32),
 }
@@ -332,9 +341,11 @@ pub struct Closed {
     pub journal: BytesN<32>,
 }
 
-/// A token that is not the lockbox's own was returned from an invoice
-/// address to the invoice's customer. `token` is whatever contract the caller
-/// named, so `amount` is only what that contract reported.
+/// Something that was not a payment was sent back from a derived address to
+/// the customer that address names. `token` is whatever contract the caller
+/// named and `invoice` whatever number, recorded or not, so `amount` is only
+/// what that contract reported and the event says nothing about any
+/// recorded invoice.
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Rescued {

@@ -74,3 +74,8 @@ test("a journal rebuilt from events refuses a gap", () => {
   assert.equal(journalFromEvents([event(2n), event(1n)]).length, 2, "order does not matter");
   assert.throws(() => journalFromEvents([event(1n), event(3n)]), /entry 2 is missing/);
 });
+
+test("an entry of a kind the contract does not have is refused", () => {
+  assert.throws(() => nextHash(Buffer.alloc(32), 1, 9, 0, 1, 0));
+  assert.throws(() => nextHash(Buffer.alloc(32), 1, 257, 0, 1, 0), "257 must not be read as kind 1");
+});

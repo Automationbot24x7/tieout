@@ -17,7 +17,7 @@ fn collecting_an_empty_address_fails_and_deploys_nothing() {
 
     assert_eq!(w.lockbox.try_collect(&1), Err(Ok(Error::NothingToCollect)));
 
-    assert!(!w.lockbox.invoice(&1).collector);
+    assert!(!w.lockbox.invoice_address(&1).exists());
     assert_eq!(w.lockbox.status().books.receipts, 0);
     assert_eq!(w.lockbox.try_collect(&99), Err(Ok(Error::InvoiceNotFound)));
 }
@@ -86,10 +86,6 @@ fn refund_goes_only_to_the_recorded_recipient() {
         Err(Ok(Error::WrongRecipient)),
         "missing sub-account"
     );
-    assert_eq!(
-        refund(&payer, Some(7), 51, 1),
-        Err(Ok(Error::ExceedsCredit))
-    );
     assert_eq!(refund(&payer, Some(7), 0, 1), Err(Ok(Error::InvalidAmount)));
     assert_eq!(
         w.lockbox
@@ -97,14 +93,16 @@ fn refund_goes_only_to_the_recorded_recipient() {
         Err(Ok(Error::ReceiptNotFound))
     );
 
-    assert_eq!(refund(&payer, Some(7), 20, 1), Ok(Ok(())));
+    assert_eq!(refund(&payer, Some(7), 20, 1), Ok(Ok(20)));
     assert_eq!(
         refund(&payer, Some(7), 20, 1),
         Err(Ok(Error::RequestUsed)),
         "a retry cannot pay twice"
     );
-    assert_eq!(refund(&payer, Some(7), 30, 2), Ok(Ok(())));
-    assert_eq!(refund(&payer, Some(7), 1, 3), Err(Ok(Error::ExceedsCredit)));
+    // Asking for more than is left sends what is left, never more.
+    assert_eq!(refund(&payer, Some(7), 31, 2), Ok(Ok(30)));
+    assert_eq!(refund(&payer, Some(7), 1, 3), Err(Ok(Error::NoCredit)));
+    assert_eq!(w.balance(&payer), 1_000 - 100);
     w.assert_tied_out();
 }
 
@@ -173,19 +171,20 @@ fn a_release_is_capped_at_what_the_invoice_owes_and_never_creates_credit() {
         Err(Ok(Error::ProposalExists))
     );
     assert_eq!(w.lockbox.try_close(), Err(Ok(Error::ProposalsPending)));
-    let receipt = w.lockbox.approve(&w.evidence(1), &0);
+    let receipt = w.lockbox.approve(&w.evidence(1), &0, &4, &300);
 
     // 250 is applied; the other 50 goes back to parked, not to a credit.
     let r = w.lockbox.receipt(&receipt);
     assert_eq!((r.amount, r.applied, r.credit), (250, 250, 0));
     let books = w.lockbox.status().books;
     assert_eq!((books.credits, books.parked, books.reserved), (0, 50, 0));
+    // The same transfer cannot back more than the 50 that release left over.
     assert_eq!(
-        w.lockbox.try_propose(&w.evidence(1), &0, &4, &10),
+        w.lockbox.try_propose(&w.evidence(1), &0, &4, &51),
         Err(Ok(Error::EvidenceUsed))
     );
     assert_eq!(
-        w.lockbox.try_approve(&w.evidence(2), &0),
+        w.lockbox.try_approve(&w.evidence(2), &0, &4, &1),
         Err(Ok(Error::ProposalNotFound))
     );
     w.assert_tied_out();
@@ -202,7 +201,7 @@ fn a_one_stroop_payment_cannot_block_a_release() {
 
     // Someone pays one unit of the invoice before the checker acts.
     w.lockbox.pay(&pest, &4, &1, &None);
-    w.lockbox.approve(&w.evidence(1), &0);
+    w.lockbox.approve(&w.evidence(1), &0, &4, &250);
 
     assert_eq!(w.lockbox.invoice(&4).status, crate::InvoiceStatus::Paid);
     let books = w.lockbox.status().books;
@@ -252,7 +251,7 @@ fn nothing_is_released_to_an_invoice_that_owes_nothing() {
     w.lockbox.pay(&c, &4, &250, &None);
 
     assert_eq!(
-        w.lockbox.try_approve(&w.evidence(1), &0),
+        w.lockbox.try_approve(&w.evidence(1), &0, &4, &250),
         Err(Ok(Error::NothingDue))
     );
     w.lockbox.reject(&w.evidence(1), &0);
@@ -292,15 +291,14 @@ fn a_clawback_is_booked_and_stops_money_leaving_until_it_is_covered() {
     assert_eq!(w.lockbox.status().shortfall, 40);
     assert_eq!(w.lockbox.try_sweep(), Err(Ok(Error::Shortfall)));
 
-    // Only `cover` clears it, never by more than is missing.
-    assert_eq!(
-        w.lockbox.try_cover(&a, &41),
-        Err(Ok(Error::ExceedsShortfall))
-    );
+    // Only `cover` clears it, and it never keeps more than is missing.
     assert_eq!(w.lockbox.try_cover(&a, &0), Err(Ok(Error::InvalidAmount)));
     assert_eq!(w.lockbox.cover(&a, &15), 15);
     assert_eq!(w.lockbox.try_sweep(), Err(Ok(Error::Shortfall)));
-    assert_eq!(w.lockbox.cover(&a, &25), 25);
+    let before = w.balance(&a);
+    assert_eq!(w.lockbox.cover(&a, &100), 25);
+    assert_eq!(w.balance(&a), before - 25);
+    assert_eq!(w.lockbox.try_cover(&a, &1), Err(Ok(Error::NoShortfall)));
 
     assert_eq!(w.lockbox.sweep(), 100);
     w.lockbox
@@ -415,6 +413,7 @@ fn maker_and_checker_cannot_stand_in_for_each_other() {
     let ev = w.evidence(1);
     let propose_args = || (ev.clone(), 0_u32, 4_u64, 250_i128).into_val(&w.env);
     let decide_args = || (ev.clone(), 0_u32).into_val(&w.env);
+    let approve_args = || (ev.clone(), 0_u32, 4_u64, 250_i128).into_val(&w.env);
 
     // The checker cannot propose; nor can the seller.
     w.env
@@ -430,8 +429,8 @@ fn maker_and_checker_cannot_stand_in_for_each_other() {
 
     // The maker cannot approve its own proposal.
     w.env
-        .mock_auths(&[sign(&w, &w.maker, "approve", decide_args(), &[])]);
-    assert!(w.lockbox.try_approve(&ev, &0).is_err());
+        .mock_auths(&[sign(&w, &w.maker, "approve", approve_args(), &[])]);
+    assert!(w.lockbox.try_approve(&ev, &0, &4, &250).is_err());
 
     // The checker cannot withdraw for the maker; the maker cannot reject.
     w.env
@@ -442,8 +441,10 @@ fn maker_and_checker_cannot_stand_in_for_each_other() {
     assert!(w.lockbox.try_reject(&ev, &0).is_err());
 
     w.env
-        .mock_auths(&[sign(&w, &w.checker, "approve", decide_args(), &[])]);
-    w.lockbox.approve(&ev, &0);
+        .mock_auths(&[sign(&w, &w.checker, "approve", approve_args(), &[])]);
+    // A signature over one invoice and amount approves nothing else.
+    assert!(w.lockbox.try_approve(&ev, &0, &4, &249).is_err());
+    w.lockbox.approve(&ev, &0, &4, &250);
     assert_eq!(w.lockbox.invoice(&4).paid, 250);
 }
 
@@ -536,4 +537,37 @@ fn a_refund_needs_the_signature_of_the_caller_it_names() {
     w.lockbox
         .refund(&w.seller, &receipt, &1, &50, mux(&payer, None));
     assert_eq!(w.balance(&payer), 1_000 - 100);
+}
+
+#[test]
+fn a_cover_signed_for_the_whole_shortfall_survives_a_part_cover_landing_first() {
+    let w = World::strict();
+    w.env.mock_all_auths();
+    let a = w.funded(1_000);
+    let pest = w.funded(10);
+    w.lockbox.create_invoice(&1, &100, mux(&a, None));
+    w.lockbox.pay(&a, &1, &100, &None);
+    w.asset.clawback(&w.id(), &40);
+    // The seller signs a cover of all 40. Before it lands, someone covers 1.
+    w.lockbox.cover(&pest, &1);
+
+    // From here the only signature is the one the seller made: `cover` of
+    // 40, with the token transfer of exactly 40 beneath it.
+    let transfer = [MockAuthInvoke {
+        contract: &w.token.address,
+        fn_name: "transfer",
+        args: (a.clone(), w.id(), 40_i128).into_val(&w.env),
+        sub_invokes: &[],
+    }];
+    let args = (a.clone(), 40_i128).into_val(&w.env);
+    w.env.mock_auths(&[sign(&w, &a, "cover", args, &transfer)]);
+    let before = w.balance(&a);
+    assert_eq!(w.lockbox.cover(&a, &40), 39);
+
+    // 40 was pulled as signed and the 1 not needed came straight back.
+    assert_eq!(w.balance(&a), before - 39);
+    assert_eq!(w.lockbox.status().shortfall, 0);
+    w.env.set_auths(&[]);
+    assert_eq!(w.lockbox.sweep(), 100);
+    w.assert_tied_out();
 }

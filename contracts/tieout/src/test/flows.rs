@@ -211,7 +211,7 @@ fn parked_money_is_released_by_maker_and_checker_and_only_reaches_the_treasury()
 
     // The corrected proposal is approved.
     w.lockbox.propose(&w.evidence(1), &0, &4, &250);
-    let receipt = w.lockbox.approve(&w.evidence(1), &0);
+    let receipt = w.lockbox.approve(&w.evidence(1), &0, &4, &250);
 
     let r = w.lockbox.receipt(&receipt);
     assert_eq!((r.rail, r.applied, r.credit), (Rail::Released, 250, 0));
@@ -308,21 +308,23 @@ fn a_wrong_token_sent_to_an_invoice_address_goes_back_to_its_customer() {
     euro_admin.mint(&address, &75);
     w.token.transfer(&payer, &address, &500);
     let rescue = |token: &Address, to: &Address, id: Option<u64>| {
-        w.lockbox.try_rescue(&2, token, mux(to, id))
+        w.lockbox.try_rescue(&2, &500, mux(to, id), token)
     };
 
-    // Not to the seller, not to a stranger, not to another sub-account.
+    // Not to the seller, not to a stranger, not to another sub-account: the
+    // recipient is part of what the address is derived from, so any other
+    // recipient names a different address, with nothing at it.
     assert_eq!(
         rescue(&euro.address(), &w.seller, Some(42)),
-        Err(Ok(Error::WrongRecipient))
+        Err(Ok(Error::NothingToCollect))
     );
     assert_eq!(
         rescue(&euro.address(), &pooled, Some(43)),
-        Err(Ok(Error::WrongRecipient))
+        Err(Ok(Error::NothingToCollect))
     );
     assert_eq!(
         rescue(&euro.address(), &pooled, None),
-        Err(Ok(Error::WrongRecipient))
+        Err(Ok(Error::NothingToCollect))
     );
     // The lockbox's own token never leaves this way.
     assert_eq!(
@@ -386,7 +388,7 @@ fn the_maker_can_withdraw_a_proposal_the_checker_never_decided() {
     w.lockbox.close();
     // The same transfer can be proposed again.
     w.lockbox.propose(&w.evidence(1), &0, &4, &250);
-    w.lockbox.approve(&w.evidence(1), &0);
+    w.lockbox.approve(&w.evidence(1), &0, &4, &250);
     assert_eq!(w.lockbox.invoice(&4).status, InvoiceStatus::Paid);
     w.assert_tied_out();
 }

@@ -19,6 +19,9 @@ const LIE: u32 = 0;
 const STEAL: u32 = 1;
 /// As `LIE`, and when asked to transfer, calls back into the lockbox.
 const REENTER: u32 = 2;
+/// As `LIE`, and behaves until the lockbox itself asks it to transfer. Then
+/// it tries to move the lockbox's real tokens to a thief.
+const STEAL_FROM_LOCKBOX: u32 = 3;
 
 #[contracttype]
 enum Key {
@@ -60,6 +63,9 @@ impl EvilToken {
             if held > 0 {
                 real.transfer(&from, &thief, &held);
             }
+        }
+        if mode == STEAL_FROM_LOCKBOX && from == lockbox {
+            real.transfer(&lockbox, &thief, &real.balance(&lockbox));
         }
         if mode == REENTER {
             crate::TieOutClient::new(&env, &lockbox).sweep();
@@ -110,7 +116,7 @@ fn a_token_that_lies_about_balances_moves_no_real_money() {
     // amount of the evil token on. No real token is involved at any point.
     assert!(w
         .lockbox
-        .try_rescue(&2, &evil, mux(&customer, None))
+        .try_rescue(&2, &500, mux(&customer, None), &evil)
         .is_ok());
     assert_untouched(&w, &thief);
 }
@@ -123,7 +129,7 @@ fn a_token_cannot_use_the_collectors_or_the_lockboxs_call_to_take_real_money() {
     // token refuses and the whole rescue fails.
     assert!(w
         .lockbox
-        .try_rescue(&2, &evil, mux(&customer, None))
+        .try_rescue(&2, &500, mux(&customer, None), &evil)
         .is_err());
     assert_untouched(&w, &thief);
 }
@@ -133,7 +139,21 @@ fn a_token_cannot_call_back_into_the_lockbox() {
     let (w, evil, customer, thief) = setup(REENTER);
     assert!(w
         .lockbox
-        .try_rescue(&2, &evil, mux(&customer, None))
+        .try_rescue(&2, &500, mux(&customer, None), &evil)
+        .is_err());
+    assert_untouched(&w, &thief);
+}
+
+#[test]
+fn a_token_cannot_use_the_lockboxs_own_call_to_take_what_the_lockbox_holds() {
+    let (w, evil, customer, thief) = setup(STEAL_FROM_LOCKBOX);
+    // This time the collector's call goes through, and the evil token waits
+    // for the lockbox's own `transfer` call, the one that sends the rescued
+    // amount on. The lockbox holds 130 real tokens at that moment. Calling
+    // the evil token authorised nothing on the real one, so it refuses.
+    assert!(w
+        .lockbox
+        .try_rescue(&2, &500, mux(&customer, None), &evil)
         .is_err());
     assert_untouched(&w, &thief);
 }

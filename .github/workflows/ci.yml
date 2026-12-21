@@ -73,3 +73,19 @@ jobs:
       # which includes testnet having been reset since the record was made.
       - name: Live check of the recorded lockbox on testnet
         run: npm run demo
+
+  playground:
+    name: A new lockbox on testnet, end to end
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # New accounts from the faucet, a new lockbox, a payment to an invoice
+      # address with nothing deployed there, a collection, a refund, a sweep.
+      # The same module the page runs. Depends on testnet and its faucet.
+      - name: Deploy and use a lockbox from nothing
+        run: npm run playground

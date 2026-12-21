@@ -15,15 +15,23 @@ function u32(n) {
   return b;
 }
 
+/** A whole number in a range, or an error: "" and 1.5 are not quietly read as numbers. */
+function whole(n, min, max, what) {
+  const ok = typeof n === "bigint" || Number.isSafeInteger(n) || (typeof n === "string" && /^-?\d+$/.test(n));
+  const v = ok ? BigInt(n) : null;
+  if (v === null || v < min || v > max) throw new Error(`expected ${what}, got ${JSON.stringify(String(n))}`);
+  return v;
+}
+
 export function u64(n) {
   const b = Buffer.alloc(8);
-  b.writeBigUInt64BE(BigInt(n));
+  b.writeBigUInt64BE(whole(n, 0n, 2n ** 64n - 1n, "an unsigned 64-bit integer"));
   return b;
 }
 
 /** A signed 128-bit integer as 16 big-endian bytes (two's complement). */
 export function i128(n) {
-  const v = BigInt.asUintN(128, BigInt(n));
+  const v = BigInt.asUintN(128, whole(n, -(2n ** 127n), 2n ** 127n - 1n, "a signed 128-bit integer"));
   const b = Buffer.alloc(16);
   b.writeBigUInt64BE(v >> 64n, 0);
   b.writeBigUInt64BE(v & 0xffff_ffff_ffff_ffffn, 8);

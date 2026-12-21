@@ -45,9 +45,10 @@ export const json = (v, space) =>
 /** The contract's error names, by code. Mirrors `Error` in contracts/tieout/src/types.rs. */
 export const ERRORS = [
   null, "InvoiceExists", "InvoiceNotFound", "InvalidAmount", "InvalidAddress", "NothingToCollect",
-  "NothingToSweep", "ReceiptNotFound", "NotAuthorized", "WrongRecipient", "ExceedsCredit", "RequestUsed",
+  "NothingToSweep", "ReceiptNotFound", "NotAuthorized", "WrongRecipient", "NoCredit", "RequestUsed",
   "Shortfall", "ProposalExists", "ProposalNotFound", "EvidenceUsed", "ExceedsParked", "NothingDue",
-  "ProposalsPending", "TooMany", "InvoiceNotOpen", "WrongToken", "ExceedsShortfall",
+  "ProposalsPending", "TooMany", "InvoiceNotOpen", "WrongToken", "NoShortfall",
+  "ProposalChanged",
 ];
 
 function decodeEvents(res) {
@@ -74,11 +75,20 @@ async function submit(tx) {
  * operations) and waits for the result.
  */
 export async function send(kp, ops, { classic = false } = {}) {
-  let tx = await build(kp, ops);
-  if (!classic) tx = await server.prepareTransaction(tx);
-  tx.sign(kp);
-  const { hash, res } = await submit(tx);
-  if (res.status !== "SUCCESS") throw new Error(`transaction ${hash} ended ${res.status}`);
+  // A contract call names the ledger entries it will touch when it is
+  // simulated. If someone else's transaction lands first and changes which
+  // entries those are (the next receipt number, for one), this one fails
+  // with no effect. It is then simulated again against the new state, which
+  // either refuses it for a real reason or lets it through.
+  let hash, res;
+  for (let attempt = 1; ; attempt++) {
+    let tx = await build(kp, ops);
+    if (!classic) tx = await server.prepareTransaction(tx);
+    tx.sign(kp);
+    ({ hash, res } = await submit(tx));
+    if (res.status === "SUCCESS") break;
+    if (classic || attempt === 3) throw new Error(`transaction ${hash} ended ${res.status}`);
+  }
   return {
     hash,
     ledger: res.ledger,

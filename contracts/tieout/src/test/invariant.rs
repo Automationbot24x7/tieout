@@ -8,7 +8,7 @@
 extern crate std;
 
 use super::{mux, World};
-use crate::InvoiceStatus;
+use crate::{Error, InvoiceStatus};
 use soroban_sdk::{vec, Address, Bytes, BytesN, Env};
 use std::vec::Vec;
 
@@ -70,6 +70,8 @@ struct Model {
     pending: Vec<(u8, usize, i128)>,
     evidence: u8,
     requests: u64,
+    /// Refund requests that went through: receipt, whether the seller asked, number.
+    used: Vec<(u64, bool, u64)>,
     entries: u64,
     hash: [u8; 32],
 }
@@ -90,6 +92,7 @@ impl Model {
             pending: Vec::new(),
             evidence: 0,
             requests: 0,
+            used: Vec::new(),
             entries: 0,
             hash: [0; 32],
         }
@@ -163,11 +166,14 @@ fn check(w: &World, m: &Model) {
         (s.unbooked, s.shortfall),
         (m.drift.max(0), m.shortfall_once_booked())
     );
-    // The money rule.
+    // The money rule, from the token's own balance and the model's books:
+    // what the lockbox holds is what the model says it tracks, less what was
+    // clawed back, plus whatever has arrived or left since the last call.
     assert_eq!(
-        s.balance + s.shortfall - s.unbooked,
-        b.applied + b.credits + b.parked + b.reserved
+        w.balance(&w.id()),
+        m.applied + m.credits + m.parked + m.reserved - m.shortfall + m.drift
     );
+    assert_eq!(s.balance, w.balance(&w.id()));
     assert_eq!(w.balance(&w.treasury), b.swept);
     assert_eq!(b.receipts as usize, m.receipts.len());
     assert_eq!((b.entries, b.journal.to_array()), (m.entries, m.hash));
@@ -186,7 +192,7 @@ fn run(seed: u64) {
     for _ in 0..STEPS {
         let payer = &payers[rng.below(3) as usize];
         let pick = |rng: &mut Rng, m: &Model| rng.below(m.invoices.len().max(1) as u64) as usize;
-        match rng.below(16) {
+        match rng.below(17) {
             // create an invoice, sometimes for a pooled customer
             0 | 1 => {
                 let id = m.invoices.len() as u64 + 1;
@@ -197,6 +203,7 @@ fn run(seed: u64) {
                     None
                 };
                 let address = w.lockbox.create_invoice(&id, &amount, mux(payer, sub));
+                m.book();
                 m.invoices.push(ModelInvoice {
                     amount,
                     paid: 0,
@@ -276,19 +283,37 @@ fn run(seed: u64) {
                 let n = rng.below(m.receipts.len() as u64) as usize;
                 let credit = m.receipts[n];
                 if credit > 0 {
-                    let amount = rng.amount(credit as u64);
+                    // Sometimes ask for more than is owed: only that is sent.
+                    let asked = rng.amount(credit as u64 + credit as u64 / 2 + 1);
+                    let amount = asked.min(credit);
                     let receipt = n as u64 + 1;
                     let r = w.lockbox.receipt(&receipt);
-                    m.requests += 1;
+                    // Sometimes the recipient asks, not the seller. Each has
+                    // its own request numbers, so both can use the same one.
+                    let by_seller = rng.below(3) > 0;
+                    let caller = if by_seller {
+                        w.seller.clone()
+                    } else {
+                        r.refund_to.clone()
+                    };
+                    m.requests += rng.below(2);
+                    let request = (receipt, by_seller, m.requests);
                     let result = w.lockbox.try_refund(
-                        &w.seller,
+                        &caller,
                         &receipt,
                         &m.requests,
-                        &amount,
+                        &asked,
                         mux(&r.refund_to, r.refund_id),
                     );
+                    if m.used.contains(&request) {
+                        // A number this caller already used on this receipt.
+                        assert_eq!(result, Err(Ok(Error::RequestUsed)));
+                        check(&w, &m);
+                        continue;
+                    }
                     if m.shortfall_once_booked() == 0 {
-                        assert_eq!(result, Ok(Ok(())));
+                        assert_eq!(result, Ok(Ok(amount)));
+                        m.used.push(request);
                         m.book();
                         m.receipts[n] -= amount;
                         m.credits -= amount;
@@ -319,11 +344,17 @@ fn run(seed: u64) {
                 let ev = evidence(&w, ev);
                 let due = m.invoices[i].due();
                 let decision = rng.below(4);
+                let id = i as u64 + 1;
+                // An approval naming other terms than the proposal's does nothing.
+                assert_eq!(
+                    w.lockbox.try_approve(&ev, &0, &id, &(amount + 1)),
+                    Err(Ok(Error::ProposalChanged))
+                );
                 if due == 0 {
-                    assert!(w.lockbox.try_approve(&ev, &0).is_err());
+                    assert!(w.lockbox.try_approve(&ev, &0, &id, &amount).is_err());
                 }
                 if due > 0 && decision < 2 {
-                    w.lockbox.approve(&ev, &0);
+                    w.lockbox.approve(&ev, &0, &id, &amount);
                     m.book();
                     // Capped at what is owed; the rest goes back to parked.
                     let released = amount.min(due);
@@ -354,8 +385,13 @@ fn run(seed: u64) {
             14 => {
                 let missing = m.shortfall_once_booked();
                 if missing > 0 {
+                    // Sometimes offer more than is missing: only that is taken.
                     let amount = rng.amount(missing as u64);
-                    assert_eq!(w.lockbox.cover(payer, &amount), amount);
+                    let offered = amount + (rng.below(3) / 2) as i128 * (missing - amount + 5);
+                    let amount = offered.min(missing);
+                    let held = w.balance(payer);
+                    assert_eq!(w.lockbox.cover(payer, &offered), amount);
+                    assert_eq!(w.balance(payer), held - amount);
                     m.book();
                     m.shortfall -= amount;
                     m.note(8, 0, amount, 0);
@@ -363,13 +399,51 @@ fn run(seed: u64) {
                     assert!(w.lockbox.try_cover(payer, &1).is_err());
                 }
             }
+            // money sent for terms nobody recorded is sent back, books untouched
+            15 => {
+                let id = 1_000 + rng.below(3);
+                let amount = rng.amount(500);
+                let sent = rng.amount(500);
+                let address = w.lockbox.derive_address(&id, &amount, mux(payer, None));
+                w.token.transfer(payer, &address, &sent);
+                let held = w.balance(payer);
+                let back = w
+                    .lockbox
+                    .rescue(&id, &amount, mux(payer, None), &w.token.address);
+                m.book();
+                assert_eq!((back, w.balance(payer)), (sent, held + sent));
+                // A recorded invoice's own payment never leaves this way.
+                if !m.invoices.is_empty() {
+                    let i = pick(&mut rng, &m);
+                    let inv = w.lockbox.invoice(&(i as u64 + 1));
+                    assert_eq!(
+                        w.lockbox.try_rescue(
+                            &(i as u64 + 1),
+                            &inv.amount,
+                            mux(&inv.customer, inv.customer_id),
+                            &w.token.address
+                        ),
+                        Err(Ok(Error::WrongToken))
+                    );
+                }
+            }
             // cancel, or close the period
             _ if !m.invoices.is_empty() => {
                 let i = pick(&mut rng, &m);
                 if rng.below(2) == 0 {
-                    let open = m.invoices[i].due() > 0;
+                    // Cancelling collects what already waits at the address.
+                    // If that pays the invoice off there is nothing to cancel.
+                    let waiting = m.invoices[i].waiting;
+                    let open = m.invoices[i].due() > waiting;
                     assert_eq!(w.lockbox.try_cancel_invoice(&(i as u64 + 1)).is_ok(), open);
-                    m.invoices[i].cancelled |= open;
+                    if open {
+                        m.book();
+                        if waiting > 0 {
+                            m.invoices[i].waiting = 0;
+                            m.receive(i, 2, waiting);
+                        }
+                        m.invoices[i].cancelled = true;
+                    }
                 } else {
                     let result = w.lockbox.try_close();
                     let allowed = m.reserved == 0 && m.shortfall_once_booked() == 0;

@@ -119,7 +119,7 @@ check("invoice 1 is Paid", await paid(1));
 
 // ---- route 2: a plain transfer to the invoice's own address ---------------------
 
-chapter("Route 2: a plain transfer, as a bank or an exchange would send it");
+chapter("Route 2: a transfer to the invoice's own address, with no call to the lockbox");
 const address2 = await invoice(2, units(500), pub("buyerB"));
 await step("Buyer B sends 500 TUSD to the invoice address. Nothing is deployed there", () =>
   call(k.buyerB, token, "transfer", addr(pub("buyerB")), addr(address2), i128(units(500))), "transfer");
@@ -137,13 +137,31 @@ chapter("The wrong currency lands on an invoice address");
 const address5 = await invoice(5, units(300), pub("buyerB"));
 await step("Buyer B sends 75 TEUR, the wrong currency, to invoice 5's address", () =>
   call(k.buyerB, euroToken, "transfer", addr(pub("buyerB")), addr(address5), i128(units(75))));
-await refused("Seller sends the euros to the seller's own address", "WrongRecipient",
-  k.seller, lockbox, "rescue", u64(5), addr(euroToken), addr(pub("seller")));
+// `rescue(invoice, amount, customer, token)` sends back whatever sits at the
+// address those terms derive, to that customer. A different customer is a
+// different address, with nothing at it.
+await refused("Seller tries to send the euros to the seller's own address", "NothingToCollect",
+  k.seller, lockbox, "rescue", u64(5), i128(units(300)), addr(pub("seller")), addr(euroToken));
 await refused("Someone uses the same door to take the lockbox's own currency", "WrongToken",
-  k.stranger, lockbox, "rescue", u64(5), addr(token), addr(pub("buyerB")));
+  k.stranger, lockbox, "rescue", u64(5), i128(units(300)), addr(pub("buyerB")), addr(token));
 await step("A stranger sends the 75 TEUR back to Buyer B, the customer that address commits to", () =>
-  tx(k.stranger, "rescue", u64(5), addr(euroToken), addr(pub("buyerB"))), "rescue");
+  tx(k.stranger, "rescue", u64(5), i128(units(300)), addr(pub("buyerB")), addr(euroToken)), "rescue");
 check("Buyer B holds all 100 TEUR again", (await balanceOf(pub("buyerB"), euroToken)) === units(100));
+
+chapter("Money sent to an address for an invoice the seller never recorded");
+const heldB = await balanceOf(pub("buyerB"));
+const booksBefore = json((await read("status")).books);
+const unrecorded = { invoice: 6, amount: units(40), customer: pub("buyerB") };
+const address6 = invoiceAddress(PASSPHRASE, lockbox, unrecorded);
+await step("Buyer B works out an address for invoice 6, which does not exist, and sends 40 TUSD to it", () =>
+  call(k.buyerB, token, "transfer", addr(pub("buyerB")), addr(address6), i128(units(40))));
+await refused("Anyone collects invoice 6", "InvoiceNotFound", k.stranger, lockbox, "collect", u64(6));
+await refused("A stranger sends that money to the stranger's own address", "NothingToCollect",
+  k.stranger, lockbox, "rescue", u64(6), i128(units(40)), addr(pub("stranger")), addr(token));
+await step("A stranger sends the 40 TUSD back to Buyer B, the customer that address was derived for", () =>
+  tx(k.stranger, "rescue", u64(6), i128(units(40)), addr(pub("buyerB")), addr(token)), "rescue_unrecorded");
+check("Buyer B holds the 40 TUSD again, and the lockbox's books never moved",
+  (await balanceOf(pub("buyerB"))) === heldB && json((await read("status")).books) === booksBefore);
 
 chapter("Two part payments to one address");
 await step("Buyer B sends 120 TUSD of the 300 due on invoice 5", () =>
@@ -170,12 +188,11 @@ await refused("Seller refunds the credit to a different address", "WrongRecipien
   k.seller, lockbox, "refund", ...refundArgs(1, units(50), pub("stranger")));
 await refused("Seller refunds to the pooled contract but drops the customer number", "WrongRecipient",
   k.seller, lockbox, "refund", ...refundArgs(1, units(50), pooled));
-await refused("Seller refunds more than the credit", "ExceedsCredit",
-  k.seller, lockbox, "refund", ...refundArgs(1, units(51), muxed(pooled, alice)));
 await refused("A stranger triggers the refund", "NotAuthorized",
   k.stranger, lockbox, "refund", addr(pub("stranger")), u64(receipt3), u64(1), i128(units(50)), addr(muxed(pooled, alice)));
-const refund = await step("Seller refunds 50 TUSD to the pooled contract's address for that customer", () =>
-  tx(k.seller, "refund", ...refundArgs(1, units(50), muxed(pooled, alice))), "refund");
+const refund = await step("Seller refunds the credit to the pooled contract's address for that customer", () =>
+  tx(k.seller, "refund", ...refundArgs(1, units(60), muxed(pooled, alice))), "refund");
+check("asked for 60 TUSD, the lockbox sent the 50 that was owed", refund.value === units(50));
 const refundTransfer = refund.events.find((ev) => ev.topics[0] === "transfer");
 check("the token's own transfer event carries the full customer number",
   String(refundTransfer?.data?.to_muxed_id) === alice.toString(), String(refundTransfer?.data?.to_muxed_id));
@@ -194,9 +211,12 @@ await refused("Maker proposes releasing more than is parked", "ExceedsParked",
   k.maker, lockbox, "propose", evidence, u32(0), u64(4), i128(units(251)));
 await step("Maker proposes: that transfer pays invoice 4", () =>
   tx(k.maker, "propose", evidence, u32(0), u64(4), i128(units(250))), "propose");
-await refused("Maker approves the maker's own proposal", null, k.maker, lockbox, "approve", evidence, u32(0));
+const approval = [evidence, u32(0), u64(4), i128(units(250))];
+await refused("Maker approves the maker's own proposal", null, k.maker, lockbox, "approve", ...approval);
+await refused("Checker approves, naming a different amount from the one proposed", "ProposalChanged",
+  k.checker, lockbox, "approve", evidence, u32(0), u64(4), i128(units(249)));
 await refused("Seller closes the period while a proposal is pending", "ProposalsPending", k.seller, lockbox, "close");
-await step("Checker, a different key, approves", () => tx(k.checker, "approve", evidence, u32(0)), "approve");
+await step("Checker, a different key, approves exactly that proposal", () => tx(k.checker, "approve", ...approval), "approve");
 check("invoice 4 is Paid", await paid(4));
 await refused("Maker cites the same transfer a second time", "EvidenceUsed",
   k.maker, lockbox, "propose", evidence, u32(0), u64(4), i128(units(1)));
@@ -218,15 +238,14 @@ const late = await step("Buyer A pays 10 TUSD against invoice 1, already paid: a
 await step("The issuer claws 4 TUSD back out of the lockbox", () =>
   call(k.issuer, token, "clawback", addr(lockbox), i128(units(4))), "clawback");
 check("the lockbox reports a shortfall of 4 TUSD", (await read("status")).shortfall === units(4));
-// Request number 1 again: request numbers belong to their receipt.
+// Request number 1 again: request numbers belong to a receipt and a caller.
 const ownRefund = [addr(pub("buyerA")), u64(late.value), u64(1), i128(units(10)), addr(pub("buyerA"))];
 await refused("Refund during the shortfall", "Shortfall", k.buyerA, lockbox, "refund", ...ownRefund);
 await refused("Sweep during the shortfall", "Shortfall", k.stranger, lockbox, "sweep");
 await refused("Close during the shortfall", "Shortfall", k.seller, lockbox, "close");
-await refused("Seller covers more than is missing", "ExceedsShortfall",
-  k.seller, lockbox, "cover", addr(pub("seller")), i128(units(5)));
-await step("The seller covers the 4 TUSD from its own funds; the loss and its cure are both in the journal", () =>
-  tx(k.seller, "cover", addr(pub("seller")), i128(units(4))), "cover");
+const cover = await step("The seller covers the loss from its own funds; the loss and its cure are both in the journal", () =>
+  tx(k.seller, "cover", addr(pub("seller")), i128(units(5))), "cover");
+check("signed for 5 TUSD, the lockbox kept the 4 that were missing and sent 1 straight back", cover.value === units(4));
 check("the shortfall is gone", (await read("status")).shortfall === 0n);
 await step("Buyer A pulls the 10 TUSD credit back without the seller", () => tx(k.buyerA, "refund", ...ownRefund));
 
@@ -265,7 +284,10 @@ const record = JSON.parse(json({
   accounts: Object.fromEntries(names.map((n) => [n, pub(n)])),
   deployed_at_ledger: lockboxDeploy.ledger,
   invoices, steps, refused: refusals, checks, snapshot, journal,
-  requests: [{ receipt: receipt3, request: 1 }, { receipt: late.value, request: 1 }],
+  requests: [
+    { receipt: receipt3, caller: pub("seller"), request: 1 },
+    { receipt: late.value, caller: pub("buyerA"), request: 1 },
+  ],
   released: [{ tx: stray.hash, index: 0 }],
 }));
 

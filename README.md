@@ -1,8 +1,17 @@
 # TieOut
 
-A receivables lockbox on Stellar where every invoice has its own address. A buyer pays with an ordinary transfer, and the address alone ties the money to the invoice. Nobody off-chain has to say which payment was for what.
+Invoices that match their own payments. TieOut is a receivables lockbox on Stellar where every invoice has its own contract address. A buyer pays that address with a plain token transfer, with no memo and no call to the lockbox, and the lockbox itself ties the money to the invoice. No indexer, bookkeeper or other off-chain party has to say which payment was for what, and none of them can send the money anywhere else.
 
 Built for Stellar Hacks: Full Orbit (December 2026). It runs on testnet with test money and has not been audited.
+
+```mermaid
+flowchart LR
+  B[Buyer] -- "plain token transfer" --> A["Invoice address<br>nothing deployed there"]
+  A -- "collect, by anyone" --> L["Lockbox<br>books always equal balance"]
+  L -- "sweep, by anyone" --> T["Treasury<br>fixed at deployment"]
+  L -- "refund of an overpayment" --> R["Recipient fixed<br>by the invoice address"]
+  X[Money sent to the lockbox itself] -- "parked" --> L
+```
 
 ## Try it
 
@@ -13,36 +22,45 @@ npm run demo
 
 Needs Node 22.12 or newer. No keys, no wallet, no Rust. `demo` reads the lockbox that is live on testnet and checks it against the record in `evidence/`: the books equal the token balance, the journal hashes to the value the contract stored, and every invoice address is the one its terms imply. It takes about twenty seconds and changes nothing.
 
+To use a lockbox of your own rather than read about one:
+
+```
+npm run serve
+```
+
+and open http://127.0.0.1:4173. The page creates four throwaway testnet accounts, deploys a lockbox for you, and walks through an invoice, a payment to its address, a collection by a stranger, an overpayment the seller cannot keep, a mis-sent payment and a sweep. Every step is a real testnet transaction signed in your browser, with the books drawn against the balance after each one. `npm run playground` runs the same steps from Node with assertions.
+
 | Command | What it does | Needs |
 |---|---|---|
 | `npm run demo` | Checks the live lockbox against the recorded run. Read-only. | network |
-| `npm test` | 17 offline checks of the address derivation, the journal hash and the bundled record. | nothing |
-| `npm run fresh` | Runs the whole story from nothing on testnet: new throwaway accounts, new contracts, 26 transactions and 17 attempts that must be refused. Takes four to six minutes and rewrites `evidence/`, the status page and the testnet section below. | network |
+| `npm test` | 23 offline checks of the address derivation, the journal hash, the bundled record and the page's own code. | nothing |
+| `npm run playground` | Deploys a new lockbox holding test XLM and runs the page's steps against it, with assertions. About a minute. Add `-- --batch` to also collect ten invoices in one transaction. | network |
+| `npm run fresh` | Runs the whole story from nothing on testnet: new throwaway accounts, new contracts, 28 transactions and 18 attempts that must be refused. Takes five to fifteen minutes and rewrites `evidence/`, the status page and the testnet section below. | network |
 | `npm run extend` | Pays to keep the recorded lockbox's storage alive. Anyone can. | network |
-| `npm run test:contracts` | 41 contract tests, including 1,000 random call sequences against an independent model. | Rust |
+| `npm run test:contracts` | 57 contract tests, including 1,000 random call sequences against an independent model. | Rust |
 | `npm run build` | Rebuilds the contracts into `wasm/`. | Rust, Stellar CLI |
 
-If testnet has been wiped since the record was made, `demo` says so and points to `fresh`, which does not depend on anything that existed before.
+If testnet has been wiped since the record was made, `demo` says so and points to `fresh`, which does not depend on anything that existed before. The playground uploads the contract code itself if it is no longer on the network.
 
 ## The problem
 
-A business that invoices in stablecoins receives payments it cannot match. Exchanges and banks send plain transfers with no reference. Memos are dropped or mistyped. Amounts come in short or over. Refunds go back to an exchange's shared address rather than to the customer. Someone reconciles by hand, and whoever does that can also send money to the wrong place.
+A business that invoices in stablecoins receives payments it cannot match. Transfers arrive with no reference. Memos are dropped or mistyped. Amounts come in short or over. Refunds go back to a shared address rather than to the customer. Someone reconciles by hand, and whoever does that can also send money to the wrong place.
 
-On Stellar there is a specific reason this is hard to fix in a contract: a contract cannot read the memo or the muxed ID of a transfer that pays it. Those appear in events, which contracts cannot read. So a contract that wants to know which invoice a plain transfer paid has two options: trust an off-chain service to tell it, or give every invoice its own address.
+On Stellar there is a specific reason this is hard to fix in a contract: a contract is not called when a token is transferred to it, and it cannot read events. So it cannot see the memo or the muxed ID of a transfer that pays it. The first thing done for this project was to confirm that on testnet: a transfer to a lockbox's muxed `W` address put the ID in the token's event and nothing reached the contract ([evidence/protocol-checks-2026-12-21.json](evidence/protocol-checks-2026-12-21.json)).
 
-TieOut does the second.
+That leaves two ways to know which invoice a plain transfer paid: trust something off-chain that reads events and reports, or make the destination itself identify the invoice. TieOut does the second.
 
 ## How it works
 
 1. **The seller records an invoice**: a number, an amount, and the customer who gets any refund. The customer can be a pooled wallet plus that wallet's own customer number. The contract returns the invoice's address.
 2. **The address is a contract that does not exist yet.** It is the address the lockbox would deploy to with the salt `sha256(invoice number, amount, customer number, customer address)`. Change any term and the address changes. Anyone can recompute it offline ([app/address.mjs](app/address.mjs)), so a buyer can check an address before paying.
-3. **The buyer pays either way.** With a pay link, the buyer signs one call and the lockbox pulls the money. Or the buyer, their bank or their exchange sends a plain transfer to the invoice's address. Stellar's asset contract accepts a transfer to a contract address that has nothing deployed at it.
-4. **Anyone collects.** `collect(invoice)` deploys a 1.4 KB collector at that address, with code fixed when the lockbox was deployed and the lockbox as its only owner, and pulls the balance in. The lockbox books what its own balance grew by, not what anyone reports.
+3. **The buyer pays either way.** With a pay link, the buyer signs one call and the lockbox pulls the money. Or the buyer sends a plain token transfer to the invoice's address, from any wallet that can send to a contract address. Stellar's asset contract holds a balance for an address that has nothing deployed at it. The sender needs to know nothing about TieOut.
+4. **Anyone collects.** `collect(invoice)` deploys a 1.4 KB collector at that address, with code fixed when the lockbox was deployed and the lockbox as its only owner, and pulls the balance in. The lockbox books what its own balance grew by, not what anyone reports. `collect_many` does up to ten at once.
 5. **Booking.** Up to the amount due is applied to the invoice. Anything over becomes a credit on the receipt, refundable only to the recipient recorded there: the payer on a pay link, the invoice's customer on its address.
 6. **Money leaves two ways only.** `sweep` sends applied cash to the treasury fixed at deployment; anyone may call it. `refund` sends a credit to its recorded recipient, including the customer number; the seller or the recipient may call it, and neither can change where it goes.
-7. **Money sent to the lockbox itself is parked.** The contract cannot tell what it was for. A maker proposes an invoice for it and a different key approves. A release is capped at what the invoice owes and never creates a refundable credit.
-8. **The wrong token sent to an invoice address** goes back to that invoice's customer with `rescue`, which anyone may call. The seller cannot redirect it.
-9. **A clawback is booked, not hidden.** If the issuer claws money out of the lockbox, the contract records a shortfall in its journal and lets nothing leave until someone covers it with `cover`. A customer's stray payment is never used to fill the hole.
+7. **Money sent to the lockbox itself is parked.** The contract cannot tell what it was for. A maker proposes an invoice for it and a different key approves, naming the invoice and amount it is approving, so the proposal cannot be swapped underneath it. A release is capped at what the invoice owes and never creates a refundable credit.
+8. **Money at an address that is not a payment goes back.** A different token sent to an invoice address, or money sent to an address for terms the seller never recorded, is returned by `rescue` to the customer that address was derived for. Anyone may call it. Nobody can aim it: a different recipient is a different address.
+9. **A clawback is booked, not hidden.** If the issuer claws money out of the lockbox, the contract records a shortfall in its journal and lets nothing leave until someone covers it with `cover`, which keeps what is missing and returns anything more. A customer's stray payment is never used to fill the hole.
 10. **Closing a period** stores a snapshot computed by the contract: the books, the number of receipts and the journal hash.
 
 ### The money rule
@@ -53,7 +71,7 @@ After every call:
 token balance + shortfall = applied + credits + parked + reserved
 ```
 
-`shortfall` is zero unless an issuer has clawed money back. Every call first brings the books into line with the balance, so stray transfers and dust cannot block a call or pass as applied cash.
+`shortfall` is zero unless an issuer has clawed money back. Every call that changes anything first brings the books into line with the balance, so stray transfers and dust cannot block a call or pass as applied cash.
 
 ### The journal
 
@@ -67,30 +85,40 @@ Big-endian, 81 bytes. Kinds are 1 pay-link receipt, 2 invoice-address receipt, 3
 
 There is no admin key and no upgrade function. Seller, treasury, token, maker, checker and collector code are set at deployment and cannot change.
 
+### Checking an address before you pay
+
+A buyer who is handed an invoice address does not have to trust it. Four things can be checked without asking the seller, and `npm run demo` does each of them for the recorded lockbox:
+
+1. The address is what the terms imply: recompute it offline with [app/address.mjs](app/address.mjs) from the lockbox's address, the invoice number, the amount and your own refund address.
+2. The invoice is recorded with those terms: `invoice(number)` on the lockbox returns the same amount and customer. Money sent for terms that are not recorded is not a payment. It is not lost, since anyone can send it back with `rescue`, but it pays nothing.
+3. The lockbox is this code: its code hash is the sha256 of [wasm/tieout.wasm](wasm/tieout.wasm), which CI rebuilds from source.
+4. The lockbox was set up as claimed: `config()` returns the token it accepts, the treasury, and the hash of the collector it will deploy, which should be the sha256 of [wasm/collector.wasm](wasm/collector.wasm).
+
 ## Live on testnet
 
 <!-- testnet:start -->
-Recorded 2026-12-21: 26 transactions, 17 refused attempts, 22 checks. The full list with links is in [evidence/testnet.json](evidence/testnet.json) and on the [status page](docs/index.html).
+Recorded 2026-12-21: 28 transactions, 18 refused attempts, 25 checks. The full list with links is in [evidence/testnet.json](evidence/testnet.json) and on the [status page](docs/index.html).
 
 | What | Where |
 |---|---|
-| Lockbox | [`CA26GAYJR6FZKBDV4LG55W5G4RLUTLII3EQAK2KJRYHX6ME4USHHGBJV`](https://stellar.expert/explorer/testnet/contract/CA26GAYJR6FZKBDV4LG55W5G4RLUTLII3EQAK2KJRYHX6ME4USHHGBJV) |
-| Test dollar (TUSD) | [`CDGNYUU7EQ2RQHEX4UZJQZV4VXC2N5WLZNQ5GIRUXJN5L5B2G22VKBHA`](https://stellar.expert/explorer/testnet/contract/CDGNYUU7EQ2RQHEX4UZJQZV4VXC2N5WLZNQ5GIRUXJN5L5B2G22VKBHA) |
-| Pooled payer (demo wallet) | [`CCKG2ZFQJDX6G4WVW6BJMKLTXHJWDWLGVC7RSZV4OPVZEXBWLM7CFOAP`](https://stellar.expert/explorer/testnet/contract/CCKG2ZFQJDX6G4WVW6BJMKLTXHJWDWLGVC7RSZV4OPVZEXBWLM7CFOAP) |
-| Lockbox code, sha256 of `wasm/tieout.wasm` | `c970ab284ab32a9039f964c7bdac1144a7916f84b3c6b4630c3921ac87b132ca` |
+| Lockbox | [`CBV6TEGJR6KR2Z2KHSS67ZBC2FXRZUZVH55IUXKRKWV36SAEJZZKAZWR`](https://stellar.expert/explorer/testnet/contract/CBV6TEGJR6KR2Z2KHSS67ZBC2FXRZUZVH55IUXKRKWV36SAEJZZKAZWR) |
+| Test dollar (TUSD) | [`CCRYYHH3KG6MPOILHDWXBS4VNY3NEYHIJFLRYG5PWJOK2MPA65ILYPCG`](https://stellar.expert/explorer/testnet/contract/CCRYYHH3KG6MPOILHDWXBS4VNY3NEYHIJFLRYG5PWJOK2MPA65ILYPCG) |
+| Pooled payer (demo wallet) | [`CDKEW66BNZGHVDNFH3E4SAARS3ZCUNRGMJCVQHYT7PQ63JFFA4I3M35Y`](https://stellar.expert/explorer/testnet/contract/CDKEW66BNZGHVDNFH3E4SAARS3ZCUNRGMJCVQHYT7PQ63JFFA4I3M35Y) |
+| Lockbox code, sha256 of `wasm/tieout.wasm` | `ba27ca032e7baa303cb1181f3c37a4f225e9b294d9f5cd48345a785388b3cc73` |
 | Collector code, sha256 of `wasm/collector.wasm` | `1c75ba99bb0fd169703308ad775301433460b0169b22ef9c8ad30ae27341e2d4` |
-| Storage paid until | ledger 7922049, about 90 days after the run |
+| Storage paid until | ledger 7923555, about 90 days after the run |
 
 The transactions that carry the main claims:
 
-- [A plain transfer of 500 TUSD to an invoice address with nothing deployed there](https://stellar.expert/explorer/testnet/tx/59110f66925b6deb731a663c770766cfcd188456e4426162b29ee6eeca018ef5), then [a stranger collects it](https://stellar.expert/explorer/testnet/tx/467e69ee6cf484c9b7045f0f8802b03f36054567b6adc7f1931c23d7f46896e0) into the right invoice with no signature from seller or buyer.
-- [A second part payment to the same address](https://stellar.expert/explorer/testnet/tx/31de277f8cebe698f02fae02fd4f223d727d9cbe29ff0f94f204846df8ddb0f9) is collected through the collector already there.
-- [The wrong currency sent to an invoice address](https://stellar.expert/explorer/testnet/tx/0ada7dc37f2353a9e8001e3c925a17fc2f4fcdb3e7bb2c825adc53002ae8fad5) goes back to that invoice's customer, not to the seller.
-- [A pooled contract overpays for one of its customers](https://stellar.expert/explorer/testnet/tx/06c8ba5dcfcc086b802e1923d2907887a403164303fe154114d982291f5ac0f1), and [the refund](https://stellar.expert/explorer/testnet/tx/de54328a24df21aa4ccde4bb56f02be3564d9a8c74c53658570bbe13014c69dc) lands at the pool's address carrying that customer's 64-bit number.
-- [Money sent to the lockbox itself](https://stellar.expert/explorer/testnet/tx/0365a6cc150419ed55c85255cf063147c695bc7426292cf98bc0295a80ee2f15) is parked until [the maker proposes](https://stellar.expert/explorer/testnet/tx/ce3c66fc83114a3ad29eece1084ced48acc1ebb102a73648dba4608c7c04b093) and [a different key approves](https://stellar.expert/explorer/testnet/tx/244ba85d3742f945143baf915831a5eec70dcd6ce30be8d8cab1b03b542798cc).
-- [The issuer claws money back](https://stellar.expert/explorer/testnet/tx/afa8fe8255d582bfd895da758810dab287afcd1698b3718c464e672344e3ac4f); nothing can leave until [the shortfall is covered](https://stellar.expert/explorer/testnet/tx/7b34928b26af7f271ae670b03770c11cedfa5a473f283f43e380379272c652dc).
-- [The seller closes the period](https://stellar.expert/explorer/testnet/tx/7830eb470a21eaa0aafbbee1d56a36680364c1de125b526579904d9de6888a48) and the contract stores a snapshot with the journal hash `caab9e43e0b112c3ea4dde2ccb54d40157dcc99f465eb5a44aec07af08014639`.
-- Refused on chain, with a failed transaction to show for it: [a stranger calls the collector directly to divert the money](https://stellar.expert/explorer/testnet/tx/f83ead7cb949dadbd2dc05251cb9a3a21fdc98cfba831aab3250405031a407e7); [maker approves the maker's own proposal](https://stellar.expert/explorer/testnet/tx/7af53682fe95ff5d7ee934909f2349ff76551f0c384b5cfe0cff8e7c860f5b2e).
+- [A plain transfer of 500 TUSD to an invoice address with nothing deployed there](https://stellar.expert/explorer/testnet/tx/24189c117797129d86669bef7e5f0841e5bc67b7a65136325463f5ea5f1c9208), then [a stranger collects it](https://stellar.expert/explorer/testnet/tx/1185a94cb1637af2e3b0df5e0490467d21f64485ae8666e4736b65b0b72a5bfa) into the right invoice with no signature from seller or buyer.
+- [A second part payment to the same address](https://stellar.expert/explorer/testnet/tx/0fdbf66aa99b8792df984f8c52a84da64cc9fac3fb1462182a82aa0de7705716) is collected through the collector already there.
+- [The wrong currency sent to an invoice address](https://stellar.expert/explorer/testnet/tx/b13335dcc35279771558cb327c796fee7e311592af1e891353b764feaf8251d6) goes back to that invoice's customer, not to the seller.
+- [Money sent to an address for an invoice the seller never recorded](https://stellar.expert/explorer/testnet/tx/58c054cd5311d99b63ed509fbd730c8ea36c899d4bdcbf281ea43f28c1c8a02c) goes back to the customer that address was derived for. Anyone can send it; nobody can redirect it.
+- [A pooled contract overpays for one of its customers](https://stellar.expert/explorer/testnet/tx/a6e6f436e0930382777295cca7e80b605595e4384c210bcd91becc1370ebaeca), and [the refund](https://stellar.expert/explorer/testnet/tx/2ff3c3a4e63c1bf0237909791a08263f9c18958c79209e11a48e9eafea43f679) lands at the pool's address carrying that customer's 64-bit number.
+- [Money sent to the lockbox itself](https://stellar.expert/explorer/testnet/tx/db9fbae1aaf28a1357ecbefb50a8b30320bbe0cf521b469c94c75b919f4cb0dd) is parked until [the maker proposes](https://stellar.expert/explorer/testnet/tx/6a2fe82d6512a33507a85241378fea7a8fc835737fb6744abf2fb8014f74ad96) and [a different key approves](https://stellar.expert/explorer/testnet/tx/755c88b7732842b4c033bebbd5644a4551899a582feb859e6d3459854128af9a).
+- [The issuer claws money back](https://stellar.expert/explorer/testnet/tx/cf2f74d28c94a64702491b337bf7cb3616c884f0337e80203436a5d029b7364c); nothing can leave until [the shortfall is covered](https://stellar.expert/explorer/testnet/tx/f992d58056dfdaaf53b9b44e48312de47fbbb4fe8ce8ea3d6092d829f20315a5).
+- [The seller closes the period](https://stellar.expert/explorer/testnet/tx/b299f1ff20b11ef2c89c4aff612db76a53d1099801e777eec9ec633075f9edf6) and the contract stores a snapshot with the journal hash `caab9e43e0b112c3ea4dde2ccb54d40157dcc99f465eb5a44aec07af08014639`.
+- Refused on chain, with a failed transaction to show for it: [a stranger calls the collector directly to divert the money](https://stellar.expert/explorer/testnet/tx/50e56b8b3893a2c7fc4ca9c167337f66cc2c69c57160186c77410fc0157fd9ad); [maker approves the maker's own proposal](https://stellar.expert/explorer/testnet/tx/1997419e9e6e0d9de05f007c42f169131258524c76bbcf11cc5f0656573f7dfc).
 
 ### What it cost
 
@@ -98,35 +126,41 @@ Network fees actually charged in that run, in XLM. Most of each fee is rent for 
 
 | Call | Fee (XLM) |
 |---|---|
-| Record an invoice | 0.1179 |
-| Pay by pay link | 0.2148 |
-| Plain transfer to an invoice address (the token's fee, paid by the buyer) | 0.0810 |
-| Collect, first time (deploys the collector) | 0.2005 |
-| Collect again from the same address | 0.1372 |
-| Pay from a pooled contract | 0.1359 |
-| Refund a credit | 0.0428 |
-| Send a wrong token back | 0.1448 |
-| Propose a release | 0.0753 |
-| Approve a release | 0.1846 |
+| Record an invoice | 0.1198 |
+| Pay by pay link | 0.2179 |
+| Plain transfer to an invoice address (the token's fee, paid by the buyer) | 0.0822 |
+| Collect, first time (deploys the collector) | 0.2035 |
+| Collect again from the same address | 0.1393 |
+| Pay from a pooled contract | 0.1379 |
+| Refund a credit | 0.0594 |
+| Send a wrong token back | 0.1471 |
+| Send back money paid to an unrecorded invoice's address | 0.0654 |
+| Propose a release | 0.0764 |
+| Approve a release | 0.1917 |
 | Sweep to the treasury | 0.0009 |
 | Cover a shortfall | 0.0010 |
-| Close a period | 0.1582 |
+| Close a period | 0.1606 |
 
-Extending storage lifetimes to 90 days cost a further 5.8434 XLM in this run. Contract code is stored once per hash, so a run pays for the code's lifetime only if no earlier run has; the first run with this code paid about 200 XLM for it.
+Extending storage lifetimes to 90 days cost a further 174.1347 XLM in this run. Contract code is stored once per hash, so a run pays for the code's lifetime only if no earlier run with the same code has: about 200 XLM the first time, a few XLM after that.
 <!-- testnet:end -->
 
 ## What is checked, and how to check it yourself
 
 | Claim | Evidence | Command |
 |---|---|---|
-| A plain transfer to an undeployed address is collected into the right invoice by anyone | Testnet transactions above; `plain_transfer_to_an_undeployed_address_is_collected_by_anyone` | `npm run fresh`, `npm run test:contracts` |
+| A plain transfer to an undeployed address is collected into the right invoice by anyone | Testnet transactions above; `plain_transfer_to_an_undeployed_address_is_collected_by_anyone` | `npm run fresh`, `npm run playground`, `npm run test:contracts` |
 | An invoice address commits to its amount and refund recipient | Offline derivation equals the contract's for every recorded invoice; `the_address_commits_to_the_invoice_terms` | `npm test`, `npm run demo` |
 | Refunds reach only the recorded recipient, including a 64-bit customer number | `refund_goes_only_to_the_recorded_recipient`; the refund transaction above | `npm run test:contracts` |
-| The books equal the balance after any sequence of calls | 1,000 random sequences of 28 calls against a model that also recomputes the journal hash, with clawbacks and stray transfers mixed in | `npm run test:contracts` |
+| Money sent for terms nobody recorded goes back to the customer those terms name, and to nobody else | The testnet transaction above; `money_sent_for_terms_nobody_recorded_goes_back_to_the_customer_those_terms_name`; `a_real_payment_is_never_sent_back` | `npm run fresh`, `npm run test:contracts` |
+| The checker approves exactly the proposal it saw | `the_checker_approves_exactly_the_proposal_it_looked_at`; refused on testnet with `ProposalChanged` | `npm run test:contracts` |
+| A cover cannot be made to fail by covering a little first | `a_cover_signed_for_the_whole_shortfall_survives_a_part_cover_landing_first`, with one exact signature and nothing else | `npm run test:contracts` |
+| The books equal the balance after any sequence of calls | 1,000 random sequences of 28 calls against a model that also recomputes the journal hash, with clawbacks, stray transfers and rescues mixed in | `npm run test:contracts` |
 | Each call needs exactly the signatures it should | Tests that mock one exact signature and nothing else ([attacks.rs](contracts/tieout/src/test/attacks.rs)) | `npm run test:contracts` |
-| A hostile token passed to `rescue` cannot reach real money | A token that lies about balances, tries to spend from the collector and the lockbox, and calls back in ([hostile.rs](contracts/tieout/src/test/hostile.rs)) | `npm run test:contracts` |
-| The live lockbox matches the record | Balance, books, stored journal hash, addresses | `npm run demo` |
-| The contracts in `wasm/` are the ones deployed | Their sha256 equals the code hashes recorded at deployment | `npm test` |
+| A hostile token passed to `rescue` cannot reach real money | A token that lies about balances, tries to spend from the collector, waits for the lockbox's own call and tries to spend from the lockbox, and calls back in ([hostile.rs](contracts/tieout/src/test/hostile.rs)) | `npm run test:contracts` |
+| Ten invoices, none collected before, fit in one transaction | `ten_first_time_collections_fit_one_transaction` measures it; the playground does it on testnet | `npm run playground -- --batch` |
+| Storage lifetimes are topped up by use | `every_call_tops_up_the_lifetime_of_what_it_touches` | `npm run test:contracts` |
+| The live lockbox matches the record | Balance, books, stored journal hash, addresses, configuration, and the code hash at its address | `npm run demo` |
+| The contracts in `wasm/` are the ones deployed, and are what this source builds to | Their sha256 equals the code hashes recorded at deployment; CI rebuilds them and compares byte for byte | `npm test` |
 
 The random test is only worth something if it can fail. With a one-unit error planted in the contract's accounting, all four of its parts fail; that was checked twice during development, once in receipt booking and once in shortfall cover.
 
@@ -134,23 +168,29 @@ The random test is only worth something if it can fail. With a one-unit error pl
 
 - **Inferara's stablecoin-close** (HackMeridian 2026) pays invoices by direct contract call and anchors a month-end report hash. It rates memo matching of plain transfers as low confidence.
 - **Mavalt** ([devpost.com/software/mavalt](https://devpost.com/software/mavalt)) accepts plain transfers to muxed addresses and has an off-chain keeper attest which invoice each one paid. Its own write-up says pay-by-transfer cannot be trustless.
+- **Muxed contract addresses.** Since Protocol 30 a contract can be paid at a `W` address that carries a 64-bit ID, and at least two other entries in this hackathon give each invoice one: [Waypoint](https://github.com/0xChintan/waypoint-stellar) and [Inlet](https://github.com/nurettebayosa/inlet), both seen on 21 December 2026. I have not reviewed their code and say nothing about how well they work. The constraint above applies to that approach in general: the ID travels in the token's event, and the receiving contract cannot read it, so something has to read the event and tell the contract, or the payer has to call the contract rather than just transfer.
 - **One address per payment** is how exchanges take deposits, and deriving an address before deploying to it is a known pattern on EVM chains (CREATE2).
 
-What I did not find on Stellar, searching in December 2026, is a project that gives each invoice a not-yet-deployed contract address. The parts that are new in combination: the address commits to the amount and the refund recipient as well as the invoice; collection is open to anyone and trusts only the lockbox's own balance; whatever cannot be attributed on chain needs two keys; and a clawback is a journal entry rather than a silent difference.
+What I did not find on Stellar, searching in December 2026, is a project that gives each invoice a not-yet-deployed contract address. What that buys over a muxed ID is that the matching happens inside the contract, from a balance it can read, with no reporter to trust or keep running. The other parts that are new in combination: the address commits to the amount and the refund recipient as well as the invoice; collection is open to anyone and trusts only the lockbox's own balance; whatever cannot be attributed on chain needs two keys; money that is not a payment can only go back where it came from; and a clawback is a journal entry rather than a silent difference.
+
+What a muxed address has that this does not: an exchange that can withdraw to an `M` or `W` address may be able to pay it. See the first limit below.
 
 ## Limits
 
-- **Testnet, test assets, no audit.** The contracts had one independent review pass by an AI reviewer, which found no way to misdirect money and four weaknesses that were then fixed (see [docs/DESIGN.md](docs/DESIGN.md)). That is not an audit.
-- **The seller is trusted to record the right terms.** A buyer can verify that an address matches the terms they were given, but the contract cannot know what was agreed.
+- **Not every payer can pay an invoice address today.** It is a contract address, and a transfer to one has to go through the asset's contract; a classic payment operation cannot name it. Wallets that hold the buyer's own keys can do this, and Freighter and xBull do. Most exchanges and banks withdraw only to account addresses, with or without a memo, and cannot. So today this suits buyers paying from their own wallet, a treasury tool or another contract, and it does not yet solve the exchange-withdrawal case. There is also no standard pay link for a contract destination; SEP-7 does not cover it.
+- **Testnet, test assets, no audit.** The contracts had three independent review passes by AI reviewers, the third one of the fixes made after the second. None found a way to misdirect money. Everything they did find is listed in [docs/DESIGN.md](docs/DESIGN.md) with what was done about it, including one fix that the next review showed would not have worked on a real network. That is not an audit.
+- **The seller is trusted to record the right terms.** A buyer can verify that an address matches the terms they were given and that the invoice is recorded, but the contract cannot know what was agreed.
 - **Maker and checker together are trusted for parked money.** The transaction hash a proposal cites is a reference for the checker, not something the contract can verify.
 - **Parked money can only go to an invoice.** The contract does not know who sent it, so it cannot send it back.
 - **The issuer keeps its powers.** A clawback is detected and booked, not prevented. An issuer that freezes the lockbox or an invoice address stops that money moving. An asset that requires the issuer to approve every holder would need each invoice address approved, which makes it a poor fit.
-- **A stray transfer and a clawback between two calls offset each other**, because the contract sees only its balance.
+- **A clawback is booked by the next call that succeeds.** The contract sees its balance only when called, and a failed call leaves no trace. Until some call succeeds, a stray transfer of the same size would cancel the clawback out and neither would be recorded. Anyone can make that call at any time with `park`, and `status` shows the gap without it.
+- **A transaction can be overtaken.** A contract call lists the storage it will touch when it is simulated, and receipt numbers are part of that. If another payment lands first, a call simulated earlier fails with no effect and has to be simulated again; the scripts and the page do this up to three times. Someone sending dust payments on purpose can delay other calls this way for as long as they keep paying fees. They cannot redirect or misbook anything.
 - **A wrong token sent to the lockbox itself**, rather than to an invoice address, is stuck.
+- **A refund to a pooled customer needs a token that accepts a muxed recipient.** Stellar's asset contract does. A custom token whose `transfer` takes only a plain address would fail that refund.
 - **No upgrade path, by design.** A bug means deploying a new lockbox. The treasury cannot be changed either.
 - **Storage costs rent.** Each call tops up what it touches to 30 days. Entries left longer are archived, not deleted, and the next transaction that needs them restores them, at a cost to whoever sends it.
 - **One token per lockbox.** Amounts are in the token's smallest unit.
-- **Not built:** a buyer-facing interface, wallet integration, invoice documents, a mainnet deployment.
+- **Not built:** wallet integration, invoice documents, a relayer for exchange withdrawals, a mainnet deployment. The page's playground signs with throwaway keys it creates; it does not connect a wallet.
 
 ## Layout
 
@@ -159,10 +199,10 @@ contracts/tieout        the lockbox (src/lib.rs, src/types.rs) and its tests (sr
 contracts/collector     the contract deployed at each invoice address
 contracts/pooled_payer  a demo wallet that pays for many customers from one balance
 wasm/                   the built contracts that the scripts deploy
-app/                    fresh.mjs (the story), verify.mjs (demo), address.mjs and journal.mjs (offline maths)
+app/                    fresh.mjs (the story), verify.mjs (demo), playground.mjs, address.mjs and journal.mjs (offline maths)
 test/                   offline checks
 evidence/               the recorded testnet run: testnet.json, journal.csv
-docs/                   index.html (status page), DESIGN.md
+docs/                   index.html (status page and playground), playground.js, DESIGN.md
 ```
 
 [AGENTS.md](AGENTS.md) has exact commands and expected output for anyone, or any agent, verifying this repository.

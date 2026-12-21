@@ -23,6 +23,7 @@ const RAIL_KIND = { PayLink: 1, InvoiceAddress: 2, Released: 3 };
 
 /** One step of the hash chain. */
 export function nextHash(previous, entry, kind, reference, amount, applied) {
+  if (!(Number(kind) in KINDS)) throw new Error(`unknown journal kind ${kind}`);
   const input = Buffer.concat([previous, u64(entry), Buffer.from([Number(kind)]), u64(reference), i128(amount), i128(applied)]);
   if (input.length !== 81) throw new Error("journal input must be 81 bytes");
   return createHash("sha256").update(input).digest();
@@ -68,7 +69,13 @@ export function journalFromEvents(events) {
   return entries;
 }
 
-/** The books the journal implies, for comparison with the contract's. */
+/**
+ * The books the journal implies, for comparison with the contract's.
+ *
+ * `parked` here is parked plus reserved. Proposing a release only moves money
+ * between those two and moves no money, so it has no journal entry; with no
+ * proposal waiting, which `close` requires, the two are the same number.
+ */
 export function balances(entries) {
   const b = { applied: 0n, credits: 0n, parked: 0n, shortfall: 0n, swept: 0n, receipts: 0n };
   for (const e of entries) {

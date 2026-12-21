@@ -7,6 +7,8 @@ import { addr, eventsOf, explorerContract, explorerTx, ledgerKey, liveUntil, mon
 import { invoiceAddress } from "./address.mjs";
 import { balances, journalFromEvents, journalFromRecord, journalHash, KINDS } from "./journal.mjs";
 import { loadEvidence } from "./evidence.mjs";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 
 const e = loadEvidence();
 const c = e.contracts;
@@ -52,6 +54,13 @@ const config = await read("config");
 check("seller, treasury, token, maker, checker and collector code are the recorded ones",
   config.seller === e.accounts.seller && config.treasury === e.accounts.treasury && config.token === c.token &&
   config.maker === e.accounts.maker && config.checker === e.accounts.checker && hex(config.collector_hash) === c.collector_code);
+
+// The code actually running at the lockbox's address, read from its ledger
+// entry rather than from the record, against the file in this repository.
+const [instance] = (await server.getLedgerEntries(ledgerKey.instance(c.lockbox))).entries;
+const running = instance ? String(instance.val.value.val.instance.executable.wasmHash) : "no contract at that address";
+const local = createHash("sha256").update(readFileSync(new URL("../wasm/tieout.wasm", import.meta.url))).digest("hex");
+check("the code running at the lockbox's address is wasm/tieout.wasm, byte for byte", running === local, running);
 
 console.log("\n2. The journal is the one the contract certified");
 const snapshot = await read("snapshot", u32(e.snapshot.period));

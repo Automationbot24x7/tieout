@@ -10,9 +10,13 @@
 //! `token balance + shortfall = applied + credits + parked + reserved`
 //!
 //! `shortfall` is money an issuer clawed back that nobody has yet put back;
-//! it is zero in normal operation. Money leaves two ways only: applied cash
-//! to the treasury fixed at deployment, and credits to the recipient recorded
-//! on the receipt. Nothing leaves while there is a shortfall.
+//! it is zero in normal operation. Money the lockbox has booked leaves two
+//! ways only: applied cash to the treasury fixed at deployment, and credits
+//! to the recipient recorded on the receipt. Nothing leaves while there is a
+//! shortfall. Two calls pass money through without booking it: `rescue`
+//! sends on, in the same call, exactly what it pulled from an address that
+//! is not a recorded invoice's payment, to the customer that address names;
+//! and `cover` returns to its payer whatever it pulled beyond the shortfall.
 #![no_std]
 
 mod types;
@@ -66,7 +70,7 @@ impl TieOut {
         collector_hash: BytesN<32>,
     ) {
         let me = env.current_contract_address();
-        if treasury == me || seller == me || maker == checker {
+        if [&seller, &treasury, &token, &maker, &checker].contains(&&me) || maker == checker {
             panic_with_error!(&env, Error::InvalidAddress);
         }
         let cfg = Config {
@@ -106,9 +110,8 @@ impl TieOut {
         amount: i128,
         customer: MuxedAddress,
     ) -> Result<Address, Error> {
-        let cfg = load_config(&env);
-        cfg.seller.require_auth();
-        bump_instance(&env);
+        load_config(&env).seller.require_auth();
+        let ctx = open(&env);
         if amount <= 0 {
             return Err(Error::InvalidAmount);
         }
@@ -116,7 +119,7 @@ impl TieOut {
         if env.storage().persistent().has(&key) {
             return Err(Error::InvoiceExists);
         }
-        let inv = Invoice {
+        let mut inv = Invoice {
             amount,
             paid: 0,
             customer: customer.address(),
@@ -124,11 +127,15 @@ impl TieOut {
             status: InvoiceStatus::Open,
             collector: false,
         };
-        if inv.customer == env.current_contract_address() {
+        if inv.customer == ctx.me {
             return Err(Error::InvalidAddress);
         }
         let address = address_of(&env, invoice, &inv);
+        // Already true if money sent here before the invoice was recorded
+        // has been sent back with `rescue`.
+        inv.collector = address.exists();
         put(&env, &key, &inv);
+        save(&env, &ctx);
         InvoiceCreated {
             invoice,
             amount,
@@ -140,12 +147,17 @@ impl TieOut {
         Ok(address)
     }
 
-    /// Stops an invoice accepting payment. Money that still arrives for it
-    /// becomes a credit: to the payer on the pay link, to the invoice's
-    /// customer on its address.
+    /// Stops an invoice accepting payment. Whatever already waits at its
+    /// address is collected first, so cancelling cannot turn a payment that
+    /// was on time into a credit. If that pays the invoice off, there is
+    /// nothing left to cancel: the call fails with `InvoiceNotOpen` and
+    /// changes nothing. Money that arrives after a cancellation becomes a
+    /// credit: to the payer on the pay link, to the invoice's customer on its
+    /// address.
     pub fn cancel_invoice(env: Env, invoice: u64) -> Result<(), Error> {
         load_config(&env).seller.require_auth();
-        bump_instance(&env);
+        let mut ctx = open(&env);
+        collect_one(&env, &mut ctx, invoice)?;
         let key = Key::Invoice(invoice);
         let mut inv = invoice_or_err(&env, invoice)?;
         if !matches!(inv.status, InvoiceStatus::Open | InvoiceStatus::Partial) {
@@ -154,6 +166,7 @@ impl TieOut {
         inv.status = InvoiceStatus::Cancelled;
         put(&env, &key, &inv);
         InvoiceCancelled { invoice }.publish(&env);
+        save(&env, &ctx);
         Ok(())
     }
 
@@ -207,7 +220,7 @@ impl TieOut {
     pub fn collect(env: Env, invoice: u64) -> Result<i128, Error> {
         let mut ctx = open(&env);
         let got = collect_one(&env, &mut ctx, invoice)?;
-        if got == 0 {
+        if got <= 0 {
             return Err(Error::NothingToCollect);
         }
         save(&env, &ctx);
@@ -239,10 +252,12 @@ impl TieOut {
     }
 
     /// Puts back money an issuer clawed out of the lockbox. `from` signs and
-    /// pays up to the recorded shortfall. This is the only way a shortfall
-    /// clears: a plain transfer to the lockbox is parked like any other, so a
-    /// customer's stray payment can never silently fill the hole. Returns the
-    /// amount covered.
+    /// pays `amount`. If that is more than is missing, because someone else
+    /// covered part of it first, the excess goes straight back to `from` in
+    /// the same call. The transfer is always for exactly the amount `from`
+    /// signed, so a cover cannot be made to fail by covering a little ahead
+    /// of it. This is the only way a shortfall clears: a plain transfer to
+    /// the lockbox is parked like any other. Returns the amount covered.
     pub fn cover(env: Env, from: Address, amount: i128) -> Result<i128, Error> {
         from.require_auth();
         if amount <= 0 {
@@ -252,15 +267,19 @@ impl TieOut {
         if from == ctx.me {
             return Err(Error::InvalidAddress);
         }
-        if amount > ctx.books.shortfall {
-            return Err(Error::ExceedsShortfall);
+        if ctx.books.shortfall == 0 {
+            return Err(Error::NoShortfall);
         }
         let token = TokenClient::new(&env, &ctx.cfg.token);
         let before = token.balance(&ctx.me);
         token.transfer(&from, &ctx.me, &amount);
-        let covered = (token.balance(&ctx.me) - before).min(ctx.books.shortfall);
+        let got = token.balance(&ctx.me) - before;
+        let covered = got.min(ctx.books.shortfall);
         if covered <= 0 {
             return Err(Error::InvalidAmount);
+        }
+        if got > covered {
+            token.transfer(&ctx.me, &from, &(got - covered));
         }
         ctx.books.shortfall -= covered;
         let entry = journal(&env, &mut ctx.books, KIND_COVERED, 0, covered, 0);
@@ -274,47 +293,78 @@ impl TieOut {
         Ok(covered)
     }
 
-    /// Returns a token other than the lockbox's own, sent to an invoice
-    /// address by mistake, to the customer that address commits to. Anyone
-    /// may call; `to` must be that customer exactly, including the ID. The
-    /// seller cannot redirect it and the books are not touched. `token` can
-    /// be any contract, so the `Rescued` event proves nothing about value.
-    pub fn rescue(env: Env, invoice: u64, token: Address, to: MuxedAddress) -> Result<i128, Error> {
-        bump_instance(&env);
-        let cfg = load_config(&env);
-        if token == cfg.token {
+    /// Sends back whatever sits at the address a set of terms derives, to
+    /// the customer those terms name. Anyone may call.
+    ///
+    /// The one thing it will not touch is the lockbox's own token at a
+    /// recorded invoice's address: that is a payment, and it is collected.
+    /// Everything else an address can hold is covered: a different token
+    /// sent by mistake, or money sent to an address for terms the seller
+    /// never recorded, or recorded differently under that number. Because
+    /// the customer is part of what the address is derived from, naming a
+    /// different recipient only names a different, empty address.
+    ///
+    /// Until an invoice is recorded, money at its address is not a payment
+    /// and whoever calls first decides: this call sends it back, or the
+    /// seller records exactly those terms and it becomes a payment. Either
+    /// way it reaches only the lockbox's books or the customer the address
+    /// names. A seller should not treat an invoice as paid before recording
+    /// it and collecting.
+    ///
+    /// Nothing the lockbox has booked moves. `token` can be any contract and
+    /// `invoice` any number, so the `Rescued` and `CollectorDeployed` events
+    /// this emits prove nothing about value or about a recorded invoice;
+    /// `InvoiceCreated` is the only event that says what an invoice's
+    /// address is.
+    pub fn rescue(
+        env: Env,
+        invoice: u64,
+        amount: i128,
+        customer: MuxedAddress,
+        token: Address,
+    ) -> Result<i128, Error> {
+        let ctx = open(&env);
+        let to = customer.address();
+        let to_id = customer.id();
+        if to == ctx.me {
+            return Err(Error::InvalidAddress);
+        }
+        let key = Key::Invoice(invoice);
+        let mut recorded: Option<Invoice> = get(&env, &key).filter(|inv: &Invoice| {
+            inv.amount == amount && inv.customer == to && inv.customer_id == to_id
+        });
+        if recorded.is_some() && token == ctx.cfg.token {
             return Err(Error::WrongToken);
         }
-        let mut inv = invoice_or_err(&env, invoice)?;
-        if to.address() != inv.customer || to.id() != inv.customer_id {
-            return Err(Error::WrongRecipient);
-        }
-        let me = env.current_contract_address();
-        let deployer = deployer_of(&env, invoice, &inv);
+        let deployer = deployer_for(&env, salt_of(&env, invoice, amount, &to, to_id));
         let address = deployer.deployed_address();
         let other = TokenClient::new(&env, &token);
         if other.balance(&address) <= 0 {
             return Err(Error::NothingToCollect);
         }
-        ensure_collector(&env, &cfg, invoice, &mut inv, deployer);
-        put(&env, &Key::Invoice(invoice), &inv);
+        ensure_collector(&env, &ctx.cfg, invoice, deployer);
+        if let Some(inv) = recorded.as_mut() {
+            inv.collector = true;
+            put(&env, &key, inv);
+        }
         // Pass on exactly what arrived here, whatever the collector reports.
-        let before = other.balance(&me);
+        let before = other.balance(&ctx.me);
         CollectorClient::new(&env, &address).sweep(&token);
-        let amount = other.balance(&me) - before;
-        if amount <= 0 {
+        let returned = other.balance(&ctx.me) - before;
+        if returned <= 0 {
             return Err(Error::NothingToCollect);
         }
-        other.transfer(&me, &to, &amount);
+        other.transfer(&ctx.me, &customer, &returned);
         Rescued {
             invoice,
             token,
-            amount,
-            to: inv.customer,
-            to_id: inv.customer_id,
+            amount: returned,
+            to,
+            to_id,
         }
         .publish(&env);
-        Ok(amount)
+        save(&env, &ctx);
+        Ok(returned)
     }
 
     // ---- money out ----------------------------------------------------------
@@ -341,8 +391,10 @@ impl TieOut {
 
     /// Returns credit from a receipt to its recorded recipient. The seller or
     /// the recipient may call. `to` must be that recipient exactly, including
-    /// the ID. Each `request` number works once per receipt, so a retry cannot
-    /// pay twice.
+    /// the ID. Sends `amount`, or all the credit left if that is less, and
+    /// returns what was sent. Each caller's `request` number works once per
+    /// receipt, so a retry cannot pay twice and neither party can use up the
+    /// other's numbers.
     pub fn refund(
         env: Env,
         caller: Address,
@@ -350,7 +402,7 @@ impl TieOut {
         request: u64,
         amount: i128,
         to: MuxedAddress,
-    ) -> Result<(), Error> {
+    ) -> Result<i128, Error> {
         caller.require_auth();
         let mut ctx = open(&env);
         let key = Key::Receipt(receipt);
@@ -360,7 +412,7 @@ impl TieOut {
         }
         // Before the other checks, so a retry of a refund that went through is
         // told so rather than that the credit is gone.
-        let request_key = Key::Request(receipt, request);
+        let request_key = Key::Request(receipt, caller, request);
         if env.storage().persistent().has(&request_key) {
             return Err(Error::RequestUsed);
         }
@@ -373,9 +425,10 @@ impl TieOut {
         if to.address() != rec.refund_to || to.id() != rec.refund_id {
             return Err(Error::WrongRecipient);
         }
-        if amount > rec.credit {
-            return Err(Error::ExceedsCredit);
+        if rec.credit == 0 {
+            return Err(Error::NoCredit);
         }
+        let amount = amount.min(rec.credit);
         rec.credit -= amount;
         ctx.books.credits -= amount;
         put(&env, &key, &rec);
@@ -392,7 +445,7 @@ impl TieOut {
         }
         .publish(&env);
         save(&env, &ctx);
-        Ok(())
+        Ok(amount)
     }
 
     // ---- releasing parked money ---------------------------------------------
@@ -401,7 +454,11 @@ impl TieOut {
     /// transfer that brought it (`tx`, `index`). The amount is reserved until
     /// the checker decides. The contract cannot read that transfer, which is
     /// why a second key must agree and why a release can never create a
-    /// refundable credit.
+    /// refundable credit. The first amount approved against a transfer is
+    /// taken as its size: later proposals citing it cannot exceed what that
+    /// release left unapplied. So to split one transfer across two invoices,
+    /// the first proposal names the whole transfer; what its invoice does not
+    /// owe returns to parked and can be proposed for the second.
     pub fn propose(
         env: Env,
         tx: BytesN<32>,
@@ -415,11 +472,10 @@ impl TieOut {
             return Err(Error::InvalidAmount);
         }
         invoice_or_err(&env, invoice)?;
-        if env
-            .storage()
-            .persistent()
-            .has(&Key::Released(tx.clone(), index))
-        {
+        // A transfer backs releases up to the amount first approved against
+        // it. What an earlier release could not apply may be proposed again.
+        let left: Option<i128> = get(&env, &Key::Released(tx.clone(), index));
+        if left.is_some_and(|left| amount > left) {
             return Err(Error::EvidenceUsed);
         }
         let key = Key::Proposal(tx.clone(), index);
@@ -443,21 +499,32 @@ impl TieOut {
         Ok(())
     }
 
-    /// The checker approves a proposal. The money is applied to the invoice,
-    /// up to what the invoice still owes; anything above that goes back to
-    /// parked, so a release can never create a refundable credit. Fails only
-    /// if the invoice owes nothing. Returns the receipt number.
-    pub fn approve(env: Env, tx: BytesN<32>, index: u32) -> Result<u64, Error> {
+    /// The checker approves a proposal, naming the invoice and amount being
+    /// approved. If the stored proposal differs, because the maker replaced
+    /// it after the checker looked, nothing happens. The money is applied to
+    /// the invoice, up to what the invoice still owes; anything above that
+    /// goes back to parked, so a release can never create a refundable
+    /// credit. Fails if the invoice owes nothing. Returns the receipt number.
+    pub fn approve(
+        env: Env,
+        tx: BytesN<32>,
+        index: u32,
+        invoice: u64,
+        amount: i128,
+    ) -> Result<u64, Error> {
         load_config(&env).checker.require_auth();
         let mut ctx = open(&env);
         let key = Key::Proposal(tx.clone(), index);
         let p: Proposal = get(&env, &key).ok_or(Error::ProposalNotFound)?;
-        let mut inv = invoice_or_err(&env, p.invoice)?;
-        let amount = p.amount.min(due(&inv));
-        if amount == 0 {
+        if p.invoice != invoice || p.amount != amount {
+            return Err(Error::ProposalChanged);
+        }
+        let mut inv = invoice_or_err(&env, invoice)?;
+        let applied = p.amount.min(due(&inv));
+        if applied == 0 {
             return Err(Error::NothingDue);
         }
-        let returned = p.amount - amount;
+        let returned = p.amount - applied;
         ctx.books.reserved -= p.amount;
         ctx.books.parked += returned;
         let customer = inv.customer.clone();
@@ -465,22 +532,24 @@ impl TieOut {
         let receipt = apply(
             &env,
             &mut ctx.books,
-            p.invoice,
+            invoice,
             &mut inv,
             Rail::Released,
-            amount,
+            applied,
             customer,
             customer_id,
         );
-        put(&env, &Key::Invoice(p.invoice), &inv);
+        put(&env, &Key::Invoice(invoice), &inv);
         env.storage().persistent().remove(&key);
-        put(&env, &Key::Released(tx.clone(), index), &true);
+        let evidence = Key::Released(tx.clone(), index);
+        let left: i128 = get(&env, &evidence).unwrap_or(p.amount);
+        put(&env, &evidence, &(left - applied));
         Approved {
-            invoice: p.invoice,
+            invoice,
             tx,
             index,
             receipt,
-            amount,
+            amount: applied,
             returned,
         }
         .publish(&env);
@@ -573,7 +642,10 @@ impl TieOut {
     }
 
     /// The address a set of terms would have, recorded or not. A buyer can
-    /// compare this with the address on an invoice before paying.
+    /// compare this with the address on an invoice before paying, and should
+    /// also check that `invoice` shows the same terms recorded: money sent
+    /// for terms that are not recorded is not a payment and can only be sent
+    /// back with `rescue`.
     pub fn derive_address(env: Env, invoice: u64, amount: i128, customer: MuxedAddress) -> Address {
         let salt = salt_of(&env, invoice, amount, &customer.address(), customer.id());
         deployer_for(&env, salt).deployed_address()
@@ -721,7 +793,8 @@ fn collect_one(env: &Env, ctx: &mut Ctx, invoice: u64) -> Result<i128, Error> {
     if token.balance(&address) <= 0 {
         return Ok(0);
     }
-    ensure_collector(env, &ctx.cfg, invoice, &mut inv, deployer);
+    ensure_collector(env, &ctx.cfg, invoice, deployer);
+    inv.collector = true;
     // Trust our own balance, not the collector's return value.
     let before = token.balance(&ctx.me);
     CollectorClient::new(env, &address).sweep(&ctx.cfg.token);
@@ -744,23 +817,18 @@ fn collect_one(env: &Env, ctx: &mut Ctx, invoice: u64) -> Result<i128, Error> {
     Ok(got)
 }
 
-/// Deploys the collector at an invoice's address if it is not there yet, and
-/// tops up its lifetime. The code is the hash fixed at deployment and its
-/// owner is this lockbox, so only this lockbox can ever move what is there.
-fn ensure_collector(
-    env: &Env,
-    cfg: &Config,
-    invoice: u64,
-    inv: &mut Invoice,
-    deployer: DeployerWithAddress,
-) {
+/// Deploys the collector at an address this lockbox derives, if nothing is
+/// there yet, and tops up its lifetime. The code is the hash fixed at
+/// deployment and its owner is this lockbox, so only this lockbox can ever
+/// move what is there. Nobody else can deploy at these addresses: they are
+/// derived from this lockbox as deployer.
+fn ensure_collector(env: &Env, cfg: &Config, invoice: u64, deployer: DeployerWithAddress) {
     let address = deployer.deployed_address();
-    if !inv.collector {
+    if !address.exists() {
         deployer.deploy_contract(
             ContractExecutable::Wasm(cfg.collector_hash.clone()),
             (env.current_contract_address(),),
         );
-        inv.collector = true;
         CollectorDeployed {
             invoice,
             address: address.clone(),

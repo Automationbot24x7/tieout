@@ -8,7 +8,10 @@ import { extname, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("../docs/", import.meta.url));
-const types = { ".html": "text/html; charset=utf-8", ".md": "text/plain; charset=utf-8", ".json": "application/json" };
+const types = {
+  ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".wasm": "application/wasm",
+  ".md": "text/plain; charset=utf-8", ".json": "application/json",
+};
 const port = Number(process.env.PORT ?? 4173);
 
 createServer(async (req, res) => {

@@ -3,7 +3,7 @@
 // reader's browser) and the testnet section of README.md.
 //
 //   npm run page
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { loadEvidence } from "./evidence.mjs";
 
@@ -15,8 +15,11 @@ const xlm = (stroops) => (Number(stroops) / 1e7).toFixed(4);
 export function buildPage(evidence) {
   const template = readFileSync(new URL("./page.template.html", import.meta.url), "utf8");
   const data = JSON.stringify(evidence).replaceAll("<", "\\u003c");
-  mkdirSync(root("docs/"), { recursive: true });
+  mkdirSync(root("docs/wasm/"), { recursive: true });
   writeFileSync(root("docs/index.html"), template.replace("__EVIDENCE__", () => data));
+  // The page's playground uploads these itself if testnet has been reset and
+  // the code is no longer there.
+  for (const name of ["tieout", "collector"]) copyFileSync(root(`wasm/${name}.wasm`), root(`docs/wasm/${name}.wasm`));
 }
 
 /** The README's testnet section, as Markdown. */
@@ -47,6 +50,8 @@ export function testnetSection(e) {
       `${link("collect_first", "a stranger collects it")} into the right invoice with no signature from seller or buyer.`,
     `- ${link("collect_again", "A second part payment to the same address")} is collected through the collector already there.`,
     `- ${link("rescue", "The wrong currency sent to an invoice address")} goes back to that invoice's customer, not to the seller.`,
+    `- ${link("rescue_unrecorded", "Money sent to an address for an invoice the seller never recorded")} goes back to the ` +
+      `customer that address was derived for. Anyone can send it; nobody can redirect it.`,
     `- ${link("pooled_pay", "A pooled contract overpays for one of its customers")}, and ` +
       `${link("refund", "the refund")} lands at the pool's address carrying that customer's 64-bit number.`,
     `- ${link("stray", "Money sent to the lockbox itself")} is parked until ${link("propose", "the maker proposes")} and ` +
@@ -75,6 +80,7 @@ export function testnetSection(e) {
       cost("pooled_pay", "Pay from a pooled contract"),
       cost("refund", "Refund a credit"),
       cost("rescue", "Send a wrong token back"),
+      cost("rescue_unrecorded", "Send back money paid to an unrecorded invoice's address"),
       cost("propose", "Propose a release"),
       cost("approve", "Approve a release"),
       cost("sweep", "Sweep to the treasury"),
@@ -84,8 +90,8 @@ export function testnetSection(e) {
     ...(life
       ? ["", `Extending storage lifetimes to ${life.days} days cost a further ` +
           `${xlm(life.transactions.reduce((a, t) => a + Number(t.fee_stroops), 0))} XLM in this run. Contract code is stored ` +
-          "once per hash, so a run pays for the code's lifetime only if no earlier run has; the first run with this code " +
-          "paid about 200 XLM for it."]
+          "once per hash, so a run pays for the code's lifetime only if no earlier run with the same code has: about " +
+          "200 XLM the first time, a few XLM after that."]
       : []),
   ].join("\n");
 }

@@ -49,3 +49,14 @@ test("the salt is 32 bytes and rejects anything that is not an account or contra
   assert.equal(invoiceSalt({ invoice: 1, amount: 1, customer: inv.customer }).length, 32);
   assert.throws(() => invoiceSalt({ invoice: 1, amount: 1, customer: "not an address" }));
 });
+
+test("numbers that are empty, fractional or out of range are refused, not guessed", () => {
+  const inv = e.invoices[0];
+  const terms = (change) => ({ invoice: 1, amount: 1, customer: inv.customer, ...change });
+  assert.throws(() => invoiceSalt(terms({ customerId: "" })), "an empty customer number is not zero");
+  assert.throws(() => invoiceSalt(terms({ customerId: 2n ** 64n })));
+  assert.throws(() => invoiceSalt(terms({ invoice: -1 })));
+  assert.throws(() => invoiceSalt(terms({ amount: 1.5 })));
+  assert.throws(() => invoiceSalt(terms({ amount: 2n ** 127n })));
+  assert.throws(() => i128("12abc"));
+});
