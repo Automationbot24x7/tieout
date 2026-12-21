@@ -4,7 +4,7 @@
 // Like playground.js this module has no page code in it and takes the Stellar
 // SDK as an argument. docs/pay.html draws it; `npm run invoice` and
 // `npm run playground` run it from Node.
-import { RPC_URL, deriveInvoiceAddress, ERRORS } from "./playground.js";
+import { RPC_URL, deriveInvoiceAddress, ERRORS, patient } from "./playground.js";
 
 const hex = (bytes) => [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");
 const sha256hex = async (bytes) => hex(await crypto.subtle.digest("SHA-256", bytes));
@@ -43,7 +43,7 @@ export function explain(err, calling = "lockbox") {
  *   the contract files published with this page, to compare with what is on chain
  */
 export function createInvoiceDesk(S, { rpcUrl = RPC_URL, loadWasm } = {}) {
-  const server = new S.rpc.Server(rpcUrl);
+  const server = patient(new S.rpc.Server(rpcUrl));
   const passphrase = S.Networks.TESTNET;
   const addr = (a) => new S.Address(a).toScVal();
   const u64 = (n) => S.nativeToScVal(BigInt(n), { type: "u64" });

@@ -6,10 +6,11 @@ import {
   Address, BASE_FEE, Contract, Networks, Operation, SorobanDataBuilder, TransactionBuilder,
   encodeMuxedContractAddress, humanizeEvents, nativeToScVal, rpc, scValToNative, xdr,
 } from "@stellar/stellar-sdk";
+import { patient } from "../docs/playground.js";
 
 export const RPC_URL = process.env.TIEOUT_RPC ?? "https://soroban-testnet.stellar.org";
 export const PASSPHRASE = Networks.TESTNET;
-export const server = new rpc.Server(RPC_URL);
+export const server = patient(new rpc.Server(RPC_URL));
 
 /** Seven decimals, like every Stellar asset. */
 export const UNIT = 10_000_000n;

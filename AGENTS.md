@@ -26,7 +26,7 @@ Set `TIEOUT_RPC` to use a different testnet RPC server.
 
 ### `npm test` (under 5 seconds, offline)
 
-Runs 27 checks with Node's built-in test runner. The summary at the end should read `pass 27` and `fail 0`.
+Runs 28 checks with Node's built-in test runner. The summary at the end should read `pass 28` and `fail 0`.
 
 ### `npm run invoice` (about ten seconds, needs network, read-only)
 

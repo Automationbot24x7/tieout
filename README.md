@@ -41,7 +41,7 @@ Every invoice also has a page of its own, [docs/pay.html](docs/pay.html), which 
 | Command | What it does | Needs |
 |---|---|---|
 | `npm run demo` | Checks the live lockbox against the recorded run. Read-only. | network |
-| `npm test` | 27 offline checks of the address derivation, the journal hash, the bundled record and the pages' own code. | nothing |
+| `npm test` | 28 offline checks of the address derivation, the journal hash, the bundled record and the pages' own code. | nothing |
 | `npm run invoice` | One invoice as its buyer would check it before paying: terms, address, code hashes. Read-only. `-- 5` for another invoice, `-- <lockbox> <number>` for any lockbox. | network |
 | `npm run playground` | Deploys a new lockbox holding test XLM and runs the page's steps against it, then pays a second invoice the way its own page does, from a wallet with no role. With assertions. About two minutes. Add `-- --batch` to also collect ten invoices in one transaction. | network |
 | `npm run fresh` | Runs the whole story from nothing on testnet: new throwaway accounts, new contracts, 28 transactions and 18 attempts that must be refused. Takes five to fifteen minutes and rewrites `evidence/`, the status page and the testnet section below. | network |

@@ -112,8 +112,30 @@ export class Refused extends Error {
  *   used only if the code is not on the network, which is the case after a testnet reset
  * @param {(event: object) => void} [options.onEvent]  progress, for a page to show
  */
+/**
+ * The public RPC server turns a simulation away when it is busy ("preflight
+ * queue full; retry later"). That says nothing about the transaction, so
+ * wait a little and ask again, up to five times. Any other failure is
+ * passed on at once. Returns the same server, now patient.
+ */
+export function patient(server, pause = (attempt) => new Promise((r) => setTimeout(r, 700 * attempt))) {
+  const simulate = server.simulateTransaction.bind(server);
+  server.simulateTransaction = async (tx) => {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await simulate(tx);
+      } catch (err) {
+        const busy = /queue full|retry later|too many requests|\b(429|502|503)\b/i.test(String(err?.message ?? err));
+        if (!busy || attempt === 5) throw err;
+        await pause(attempt);
+      }
+    }
+  };
+  return server;
+}
+
 export function createPlayground(S, { code, loadWasm, onEvent = () => {}, rpcUrl = RPC_URL, forceUpload = false }) {
-  const server = new S.rpc.Server(rpcUrl);
+  const server = patient(new S.rpc.Server(rpcUrl));
   const passphrase = S.Networks.TESTNET;
   const token = S.Asset.native().contractId(passphrase);
   const keys = {};

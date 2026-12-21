@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import * as S from "@stellar/stellar-sdk";
-import { ERRORS as playgroundErrors, deriveInvoiceAddress, fromUnits, toUnits } from "../docs/playground.js";
+import { ERRORS as playgroundErrors, deriveInvoiceAddress, fromUnits, patient, toUnits } from "../docs/playground.js";
 import { invoiceAddress } from "../app/address.mjs";
 import { ERRORS } from "../app/chain.mjs";
 import { loadEvidence } from "../app/evidence.mjs";
@@ -37,4 +37,21 @@ test("amounts typed into the page convert exactly", () => {
   assert.equal(toUnits("0.0000001"), 1n);
   assert.equal(fromUnits(toUnits("1234567.0000001")), "1,234,567.0000001");
   for (const bad of ["", "0", "-1", "1.00000001", "1e3", "abc", "1,5"]) assert.throws(() => toUnits(bad), bad);
+});
+
+test("a busy RPC server is asked again, and any other failure is passed on at once", async () => {
+  const busy = { code: -32004, message: "preflight queue full; retry later" };
+  const server = (failures) => {
+    const s = { calls: 0, simulateTransaction: async () => { s.calls += 1; if (failures.length) throw failures.shift(); return "simulated"; } };
+    return patient(s, async () => {});
+  };
+  const twice = server([busy, busy]);
+  assert.equal(await twice.simulateTransaction({}), "simulated");
+  assert.equal(twice.calls, 3);
+  const always = server(Array(9).fill(busy));
+  await assert.rejects(always.simulateTransaction({}), (err) => err === busy);
+  assert.equal(always.calls, 5);
+  const broken = server([new Error("HostError: Error(Contract, #5)")]);
+  await assert.rejects(broken.simulateTransaction({}), /#5/);
+  assert.equal(broken.calls, 1);
 });
