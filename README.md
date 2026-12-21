@@ -1,6 +1,6 @@
 # TieOut
 
-Invoices that match their own payments. TieOut is a receivables lockbox on Stellar where every invoice has its own contract address. A buyer pays that address with a plain token transfer, with no memo and no call to the lockbox, and the lockbox itself ties the money to the invoice. No indexer, bookkeeper or other off-chain party has to say which payment was for what, and none of them can send the money anywhere else.
+Invoices that match their own payments. TieOut is a receivables lockbox on Stellar where every invoice has its own contract address. A buyer pays that address with a plain token transfer, with no memo and no call to the lockbox. Anyone at all can then ask the lockbox to collect it, and the lockbox itself ties the money to the invoice. No indexer, bookkeeper or other off-chain party has to say which payment was for what, and none of them can send the money anywhere else.
 
 Built for Stellar Hacks: Full Orbit (December 2026). It runs on testnet with test money and has not been audited.
 
@@ -12,6 +12,10 @@ flowchart LR
   L -- "refund of an overpayment" --> R["Recipient fixed<br>by the invoice address"]
   X[Money sent to the lockbox itself] -- "parked" --> L
 ```
+
+![An invoice page: the invoice is open, a wallet pays its address with one transfer, anyone collects, and it shows as paid](docs/img/pay-invoice.gif)
+
+*One invoice, from open to paid, on testnet: a wallet the lockbox has never heard of sends a plain transfer to the invoice's address, then anyone collects. Recorded from [docs/pay.html](docs/pay.html).*
 
 ## Try it
 
@@ -30,11 +34,16 @@ npm run serve
 
 and open http://127.0.0.1:4173. The page creates four throwaway testnet accounts, deploys a lockbox for you, and walks through an invoice, a payment to its address, a collection by a stranger, an overpayment the seller cannot keep, a mis-sent payment and a sweep. Every step is a real testnet transaction signed in your browser, with the books drawn against the balance after each one. `npm run playground` runs the same steps from Node with assertions.
 
+![The playground: the lockbox's balance drawn against its books, with the invoice just paid](docs/img/playground.jpg)
+
+Every invoice also has a page of its own, [docs/pay.html](docs/pay.html), which is what a seller would send a buyer. It reads the invoice from the lockbox, works the address out again from the terms, compares the lockbox's code with the published files, and only then offers to pay: from the Varial browser wallet (called Freighter until October 2026) or from a throwaway test wallet made in the tab. The playground links to it for each invoice you create, and the recorded invoices link to it from the status page. `npm run invoice` prints the same checks in a terminal.
+
 | Command | What it does | Needs |
 |---|---|---|
 | `npm run demo` | Checks the live lockbox against the recorded run. Read-only. | network |
-| `npm test` | 23 offline checks of the address derivation, the journal hash, the bundled record and the page's own code. | nothing |
-| `npm run playground` | Deploys a new lockbox holding test XLM and runs the page's steps against it, with assertions. About a minute. Add `-- --batch` to also collect ten invoices in one transaction. | network |
+| `npm test` | 27 offline checks of the address derivation, the journal hash, the bundled record and the pages' own code. | nothing |
+| `npm run invoice` | One invoice as its buyer would check it before paying: terms, address, code hashes. Read-only. `-- 5` for another invoice, `-- <lockbox> <number>` for any lockbox. | network |
+| `npm run playground` | Deploys a new lockbox holding test XLM and runs the page's steps against it, then pays a second invoice the way its own page does, from a wallet with no role. With assertions. About two minutes. Add `-- --batch` to also collect ten invoices in one transaction. | network |
 | `npm run fresh` | Runs the whole story from nothing on testnet: new throwaway accounts, new contracts, 28 transactions and 18 attempts that must be refused. Takes five to fifteen minutes and rewrites `evidence/`, the status page and the testnet section below. | network |
 | `npm run extend` | Pays to keep the recorded lockbox's storage alive. Anyone can. | network |
 | `npm run test:contracts` | 57 contract tests, including 1,000 random call sequences against an independent model. | Rust |
@@ -49,6 +58,10 @@ A business that invoices in stablecoins receives payments it cannot match. Trans
 On Stellar there is a specific reason this is hard to fix in a contract: a contract is not called when a token is transferred to it, and it cannot read events. So it cannot see the memo or the muxed ID of a transfer that pays it. The first thing done for this project was to confirm that on testnet: a transfer to a lockbox's muxed `W` address put the ID in the token's event and nothing reached the contract ([evidence/protocol-checks-2026-12-21.json](evidence/protocol-checks-2026-12-21.json)).
 
 That leaves two ways to know which invoice a plain transfer paid: trust something off-chain that reads events and reports, or make the destination itself identify the invoice. TieOut does the second.
+
+## Who it is for
+
+A seller whose customers pay from wallets they control: a browser wallet, a multisig treasury, or another contract such as a payroll or escrow contract. The payer needs nothing from TieOut, only the ability to send a token to an address. The seller needs no server: no event reader to keep running, no database of which payment was which, and no key online that could send money somewhere else. What it does not serve yet is a customer who can only withdraw from an exchange; the first limit below says why.
 
 ## How it works
 
@@ -87,12 +100,16 @@ There is no admin key and no upgrade function. Seller, treasury, token, maker, c
 
 ### Checking an address before you pay
 
-A buyer who is handed an invoice address does not have to trust it. Four things can be checked without asking the seller, and `npm run demo` does each of them for the recorded lockbox:
+A buyer who is handed an invoice does not have to trust it. The invoice page makes four comparisons in the buyer's browser before it offers to pay, and `npm run invoice` makes the same four in a terminal:
 
-1. The address is what the terms imply: recompute it offline with [app/address.mjs](app/address.mjs) from the lockbox's address, the invoice number, the amount and your own refund address.
-2. The invoice is recorded with those terms: `invoice(number)` on the lockbox returns the same amount and customer. Money sent for terms that are not recorded is not a payment. It is not lost, since anyone can send it back with `rescue`, but it pays nothing.
-3. The lockbox is this code: its code hash is the sha256 of [wasm/tieout.wasm](wasm/tieout.wasm), which CI rebuilds from source.
-4. The lockbox was set up as claimed: `config()` returns the token it accepts, the treasury, and the hash of the collector it will deploy, which should be the sha256 of [wasm/collector.wasm](wasm/collector.wasm).
+1. The address is what the recorded terms imply: recomputed offline ([app/address.mjs](app/address.mjs), [docs/playground.js](docs/playground.js)) from the lockbox's address, the invoice number, the amount and the refund recipient that `invoice(number)` returns. Money sent for terms that are not recorded is not a payment. It is not lost, since anyone can send it back with `rescue`, but it pays nothing.
+2. The lockbox is this code: the hash of the code at its address is the sha256 of [wasm/tieout.wasm](wasm/tieout.wasm), which CI rebuilds from source.
+3. The only contract it can deploy at an invoice address is the published collector: the hash in `config()` is the sha256 of [wasm/collector.wasm](wasm/collector.wasm).
+4. The token is one of Stellar's built-in asset contracts and not code somebody wrote. A lockbox can be deployed for any token contract, and a hostile one could do anything when asked to transfer, so the page refuses to pay with one. It shows the asset's issuer, because anyone can issue an asset with a familiar code.
+
+When the page prepares the payment it also refuses any transaction whose simulation asks the wallet to authorise more than `transfer(wallet, invoice address, amount)` on that token.
+
+Two things no program can check, and the page says so: that this lockbox belongs to the seller the buyer means to pay, since anyone can deploy the same code with a treasury of their own; and that the recorded amount and refund recipient are what was agreed. `npm run demo` makes the first three comparisons for every invoice of the recorded lockbox.
 
 ## Live on testnet
 
@@ -168,29 +185,50 @@ The random test is only worth something if it can fail. With a one-unit error pl
 
 - **Inferara's stablecoin-close** (HackMeridian 2026) pays invoices by direct contract call and anchors a month-end report hash. It rates memo matching of plain transfers as low confidence.
 - **Mavalt** ([devpost.com/software/mavalt](https://devpost.com/software/mavalt)) accepts plain transfers to muxed addresses and has an off-chain keeper attest which invoice each one paid. Its own write-up says pay-by-transfer cannot be trustless.
-- **Muxed contract addresses.** Since Protocol 30 a contract can be paid at a `W` address that carries a 64-bit ID, and at least two other entries in this hackathon give each invoice one: [Waypoint](https://github.com/0xChintan/waypoint-stellar) and [Inlet](https://github.com/nurettebayosa/inlet), both seen on 21 December 2026. I have not reviewed their code and say nothing about how well they work. The constraint above applies to that approach in general: the ID travels in the token's event, and the receiving contract cannot read it, so something has to read the event and tell the contract, or the payer has to call the contract rather than just transfer.
 - **One address per payment** is how exchanges take deposits, and deriving an address before deploying to it is a known pattern on EVM chains (CREATE2).
+- **Muxed contract addresses.** Since Protocol 30 (CAP-84) a contract can be paid at a `W` address that carries a 64-bit ID. Two other entries in this hackathon give each invoice one, and both are good work: [Waypoint](https://github.com/0xChintan/waypoint-stellar) and [Inlet](https://github.com/nurettebayosa/inlet). The next section compares them with TieOut.
 
-What I did not find on Stellar, searching in December 2026, is a project that gives each invoice a not-yet-deployed contract address. What that buys over a muxed ID is that the matching happens inside the contract, from a balance it can read, with no reporter to trust or keep running. The other parts that are new in combination: the address commits to the amount and the refund recipient as well as the invoice; collection is open to anyone and trusts only the lockbox's own balance; whatever cannot be attributed on chain needs two keys; money that is not a payment can only go back where it came from; and a clawback is a journal entry rather than a silent difference.
+What I did not find on Stellar, searching in December 2026, is a project that gives each invoice a not-yet-deployed contract address.
 
-What a muxed address has that this does not: an exchange that can withdraw to an `M` or `W` address may be able to pay it. See the first limit below.
+### Compared with a muxed address per invoice
+
+All three designs let a buyer pay with one plain transfer and no memo. They differ in who decides which invoice that transfer paid. CAP-84 says the ID in a `W` address serves "only to convey off-chain routing information in the event payload", and a contract cannot read events, so with a muxed address something off chain has to read the token's event and act on it. With a separate address per invoice, the destination is the reference and the contract can read its balance.
+
+The two right-hand columns are my reading of their source on 21 December 2026 (Waypoint at commit `38ee1db`, Inlet at `64a27aa`). They may have changed since, and corrections are welcome.
+
+| | TieOut | Waypoint | Inlet |
+|---|---|---|---|
+| Who decides which invoice a plain transfer paid | The contract, from the address the money arrived at | The merchant's backend, reading token events. The vault contract holds no invoice state | The owner's browser reads the event, then the owner calls `record_external` |
+| What the contract checks at that point | The invoice's address held the money; it books what its own balance grew by | Nothing: matching is off chain | That the vault holds enough unbooked money. It cannot check the transfer carried this invoice's ID, as its own comment says |
+| Where "paid" is recorded | On chain | The merchant's database, plus a signed webhook | On chain, on the owner's word |
+| What must keep running | Nothing. Anyone can collect, at any later time | The merchant's indexer | The owner's browser, while the event is still within the RPC server's retention |
+| Part payments and overpayments | On chain: part payments add up, and the excess is a credit refundable only to the recipient the address commits to | In the backend: part payments add up, and an overpayment is sent back to the sender after a grace period | An overpayment's excess stays unbooked; an underpayment is not recorded |
+| Who can move money out | Anyone can sweep, only to the fixed treasury. Refunds go only to the recorded recipient | Operator and admin keys: sweep to the treasury, refunds and payouts to any destination, capped per day for the operator | The owner, to any destination |
+| Admin or upgrade keys | None | Admin can replace the operator and the treasury; code upgrades behind a timelock, with an opt-out | None |
+| On-chain cost per invoice, beyond the buyer's transfer | Two transactions: the seller records the invoice (0.12 test XLM in fees and rent in the recorded run), and someone collects, which the first time deploys a 1.4 KB contract (0.20) | None | Owner calls to create the invoice and to record the payment |
+
+What they have that TieOut does not. Waypoint: nothing to deploy or call per invoice, automatic refunds of unknown and wrong-asset payments, reusable per-customer IDs, webhooks and a merchant SDK. Inlet: a hosted site, passkey accounts with sponsored fees, an atomic `pay` call, and an attested build. Waypoint needs no transaction per invoice at all besides the buyer's transfer. TieOut needs two, one from the seller to record the invoice and one from anybody to collect, and it is the most expensive of the three on chain; the buyer's part is over once the transfer lands.
+
+What TieOut has that they do not: no party's say-so stands between a payment and its invoice. A seller's backend can be down, wrong or dishonest and the invoice is still paid, by the address the buyer checked before paying.
 
 ## Limits
 
-- **Not every payer can pay an invoice address today.** It is a contract address, and a transfer to one has to go through the asset's contract; a classic payment operation cannot name it. Wallets that hold the buyer's own keys can do this, and Freighter and xBull do. Most exchanges and banks withdraw only to account addresses, with or without a memo, and cannot. So today this suits buyers paying from their own wallet, a treasury tool or another contract, and it does not yet solve the exchange-withdrawal case. There is also no standard pay link for a contract destination; SEP-7 does not cover it.
-- **Testnet, test assets, no audit.** The contracts had three independent review passes by AI reviewers, the third one of the fixes made after the second. None found a way to misdirect money. Everything they did find is listed in [docs/DESIGN.md](docs/DESIGN.md) with what was done about it, including one fix that the next review showed would not have worked on a real network. That is not an audit.
+- **Not every payer can pay an invoice address today.** It is a contract address, and a transfer to one has to go through the asset's contract; a classic payment operation cannot name it. Wallets that hold the buyer's own keys can do this: Varial (formerly Freighter) has sent to contract addresses from its own Send screen since version 5.23.1, and the invoice page asks it to sign that one transfer. Most exchanges and banks withdraw only to account addresses, with or without a memo, and cannot. So today this suits buyers paying from their own wallet, a multisig treasury or another contract, and it does not yet solve the exchange-withdrawal case. The same holds for any design that receives into a contract: CAP-84 says a muxed contract destination "can only originate from an invocation of the Stellar Asset Contract". There is also no standard pay link for a contract destination; SEP-7 does not cover it.
+- **The Varial path was tested against the wallet's published interface, not the extension itself.** The invoice page loads Varial's own script and was run end to end on testnet with that script's functions replaced by ones that answer in the documented shape and sign with a test key. I did not have the extension installed to click through its approval window. The throwaway-wallet path on the same page was run for real in a browser, and CI runs the module behind it from Node on every push.
+- **Testnet, test assets, no audit.** The contracts had three independent review passes by AI reviewers, the third one of the fixes made after the second; the invoice page had one of its own, which found that it did not check the token. None found a way to misdirect money. Everything they did find is listed in [docs/DESIGN.md](docs/DESIGN.md) with what was done about it, including one fix that the next review showed would not have worked on a real network. That is not an audit.
 - **The seller is trusted to record the right terms.** A buyer can verify that an address matches the terms they were given and that the invoice is recorded, but the contract cannot know what was agreed.
 - **Maker and checker together are trusted for parked money.** The transaction hash a proposal cites is a reference for the checker, not something the contract can verify.
 - **Parked money can only go to an invoice.** The contract does not know who sent it, so it cannot send it back.
 - **The issuer keeps its powers.** A clawback is detected and booked, not prevented. An issuer that freezes the lockbox or an invoice address stops that money moving. An asset that requires the issuer to approve every holder would need each invoice address approved, which makes it a poor fit.
 - **A clawback is booked by the next call that succeeds.** The contract sees its balance only when called, and a failed call leaves no trace. Until some call succeeds, a stray transfer of the same size would cancel the clawback out and neither would be recorded. Anyone can make that call at any time with `park`, and `status` shows the gap without it.
-- **A transaction can be overtaken.** A contract call lists the storage it will touch when it is simulated, and receipt numbers are part of that. If another payment lands first, a call simulated earlier fails with no effect and has to be simulated again; the scripts and the page do this up to three times. Someone sending dust payments on purpose can delay other calls this way for as long as they keep paying fees. They cannot redirect or misbook anything.
+- **A transaction can be overtaken.** A contract call lists the storage it will touch when it is simulated, and receipt numbers are part of that. If another payment lands first, a call simulated earlier fails with no effect and has to be simulated again; the scripts and the playground do this up to three times, and the invoice page re-reads the invoice and leaves the button to be pressed again. Someone sending dust payments on purpose can delay other calls this way for as long as they keep paying fees. They cannot redirect or misbook anything.
 - **A wrong token sent to the lockbox itself**, rather than to an invoice address, is stuck.
 - **A refund to a pooled customer needs a token that accepts a muxed recipient.** Stellar's asset contract does. A custom token whose `transfer` takes only a plain address would fail that refund.
 - **No upgrade path, by design.** A bug means deploying a new lockbox. The treasury cannot be changed either.
 - **Storage costs rent.** Each call tops up what it touches to 30 days. Entries left longer are archived, not deleted, and the next transaction that needs them restores them, at a cost to whoever sends it.
 - **One token per lockbox.** Amounts are in the token's smallest unit.
-- **Not built:** wallet integration, invoice documents, a relayer for exchange withdrawals, a mainnet deployment. The page's playground signs with throwaway keys it creates; it does not connect a wallet.
+- **An invoice here is a number, an amount and a refund recipient.** The invoice page shows those and can carry a one-line note in its link, which is not on chain and not checked. There are no line items, tax fields or due dates.
+- **Not built:** wallets other than Varial, a relayer for exchange withdrawals, accounting-system exports, a mainnet deployment.
 
 ## Layout
 
@@ -199,10 +237,10 @@ contracts/tieout        the lockbox (src/lib.rs, src/types.rs) and its tests (sr
 contracts/collector     the contract deployed at each invoice address
 contracts/pooled_payer  a demo wallet that pays for many customers from one balance
 wasm/                   the built contracts that the scripts deploy
-app/                    fresh.mjs (the story), verify.mjs (demo), playground.mjs, address.mjs and journal.mjs (offline maths)
+app/                    fresh.mjs (the story), verify.mjs (demo), playground.mjs, invoice.mjs, address.mjs and journal.mjs (offline maths)
 test/                   offline checks
 evidence/               the recorded testnet run: testnet.json, journal.csv
-docs/                   index.html (status page and playground), playground.js, DESIGN.md
+docs/                   index.html (status page and playground), pay.html (one invoice, payable from a wallet), playground.js, invoice.js, DESIGN.md
 ```
 
 [AGENTS.md](AGENTS.md) has exact commands and expected output for anyone, or any agent, verifying this repository.

@@ -31,7 +31,15 @@ Deployment happens inside `collect`, the first time an address holds a balance, 
 
 ### Who can pay such an address
 
-A transfer to a contract address has to go through the asset's contract: a classic payment operation cannot name a `C` address as its destination. Any wallet or custodian that can submit that one contract call can pay an invoice address, and it needs no knowledge of TieOut to do it. Freighter and xBull do this today. Most exchanges and banks withdraw only to account addresses, with or without a memo, and cannot. The README lists this first among the limits, because it decides who the design is useful for now: buyers who hold their own keys, businesses paying from a treasury wallet or a custodian that supports contract calls, and other contracts.
+A transfer to a contract address has to go through the asset's contract: a classic payment operation cannot name a `C` address as its destination. Any wallet or custodian that can submit that one contract call can pay an invoice address, and it needs no knowledge of TieOut to do it. Varial (called Freighter until October 2026) has done this from its own Send screen since version 5.23.1, and the invoice page asks it to sign exactly this call. Most exchanges and banks withdraw only to account addresses, with or without a memo, and cannot. The README lists this first among the limits, because it decides who the design is useful for now: buyers who hold their own keys, businesses paying from a treasury wallet or a custodian that supports contract calls, and other contracts.
+
+A muxed contract address does not avoid this. CAP-84 says a muxed contract destination "can only originate from an invocation of the Stellar Asset Contract", so a payer who cannot make that call cannot pay a `W` address either.
+
+### The invoice page
+
+`docs/pay.html` is the buyer's side: one invoice, given a lockbox address and a number. It reads the terms from the lockbox, derives the address from them in the page and compares it with the lockbox's answer, compares the sha256 of the code running at the lockbox with the published file and the collector hash in the lockbox's configuration with the published collector, and checks that the token is one of Stellar's built-in asset contracts. The last one matters because the lockbox's constructor accepts any token contract: a lockbox running the published code could name a token whose `transfer` asks the payer's wallet for something else, such as a transfer of real XLM to a third party. If any comparison fails the page refuses to help pay, and takes the QR code and the copy button away. When it prepares a payment it also reads the authorisation the simulation asks for and refuses anything other than the one transfer with nothing nested in it.
+
+What it still trusts: the lockbox address in the link, the RPC server it reads from, and three scripts from a CDN, each pinned to a version and to the sha384 of its bytes. What it cannot check is that the lockbox belongs to the seller the buyer means to pay: anyone can deploy the same code with a treasury of their own. The page says so, as the one check left to the buyer. Paying is one call to the token, `transfer(wallet, invoice address, amount)`, built and simulated in the page and signed by the wallet; the lockbox is not called. After any failure, and whenever the tab comes back into view, the page reads the invoice again, because someone else may have paid or collected in the meantime. The page warns when the connected wallet is not the refund recipient, because an overpayment goes back to the recipient the address commits to and not to whoever sent it. A note shown on the invoice comes from the link and is labelled as not on chain.
 
 ### Addresses for terms nobody recorded
 
@@ -162,6 +170,23 @@ The fixes above were then reviewed by a third reviewer, given the old and new co
 | Before an invoice is recorded, money at its address can be taken back by anyone on the buyer's behalf, or turned into a payment by the seller recording exactly those terms | Documented on `rescue`. Either way it reaches only the books or the customer the address names |
 
 None of the three reviews is an audit.
+
+### Fourth review: the invoice page
+
+The invoice page and its module were written after the three reviews above and had one of their own, by a reviewer given the files and not my opinion of them. The contracts were not changed.
+
+| Finding | What was done |
+|---|---|
+| The page never checked the token. A lockbox running the published code can be deployed for any token contract, so one whose `transfer` also asks the payer's wallet to send real XLM elsewhere would pass every check, and the wallet would sign whatever the simulation asked for | The page now checks that the token is a built-in asset contract and refuses to pay with anything else, shows the asset's issuer, and refuses to prepare a payment whose simulation asks for any authorisation other than the one transfer |
+| With a failed check the refusal appeared only in the side panel; the invoice still showed "Open", the QR code and a copy button | A failed check stamps the invoice "Do not pay" and removes the QR code and the copy buttons |
+| After a failure the panel kept the state it had. A collection done from another tab left a Collect button that failed on every press | The page reads the invoice again after any failure and whenever the tab comes back into view |
+| A cancelled invoice with money at its address offered nothing, and a paid one with more money waiting said only "paid" | Both now offer the collection and say that the money becomes a credit for the refund recipient |
+| Two of the five "checks" were always true, and the text said the page verifies an address the buyer was sent, which it never receives | Four real comparisons remain, the treasury is shown as read and not checked, and the wording says what the page compares with what |
+| The README said the page retries an overtaken transaction and that CI runs the page; the comparison table left out the seller's own transaction per invoice | Corrected. The table now says TieOut costs the most on chain of the three |
+| Scripts from the CDN were pinned by version only | Each is pinned to the sha384 of its bytes, and a test checks the SDK's hash against the copy in `node_modules` |
+| Keyboard focus was lost after each step and errors were not announced | Focus moves to the next action; errors are alerts |
+
+The reviewer could not verify the columns about the other two projects, the wallet's version history, or the quotations from CAP-84. Those rest on my own reading on 21 December 2026.
 
 ## Left out on purpose
 

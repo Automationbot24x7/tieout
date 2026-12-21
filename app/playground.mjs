@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import * as S from "@stellar/stellar-sdk";
 import { createPlayground, fromUnits, toUnits } from "../docs/playground.js";
+import { createInvoiceDesk } from "../docs/invoice.js";
 import { invoiceAddress } from "./address.mjs";
 import { loadEvidence } from "./evidence.mjs";
 import { explorerContract, explorerTx } from "./chain.mjs";
@@ -68,6 +69,43 @@ same("the treasury received 25 XLM", fromUnits(s.treasury - before), "25");
 same("the lockbox holds only the parked 3 XLM, and its books equal its balance",
   `${fromUnits(s.balance)} ${fromUnits(s.books.parked)} ${s.tiesOut}`, "3 3 true");
 
+// The invoice page (docs/pay.html): a buyer who was only sent a link checks
+// the invoice, then pays it from a wallet the lockbox has never heard of.
+console.log("\nAn invoice paid from its own page, by a wallet with no role\n");
+{
+  const desk = createInvoiceDesk(S, {
+    rpcUrl: process.env.TIEOUT_RPC,
+    loadWasm: async (name) => readFileSync(new URL(`../docs/wasm/${name}.wasm`, import.meta.url)),
+  });
+  const issued = await p.invoice(toUnits("40"));
+  let seen = await desk.load(lockbox, issued.number);
+  same("the page reads the invoice as Open, 40 XLM due", `${seen.state} ${fromUnits(seen.due)} ${seen.token.symbol}`, "Open 40 XLM");
+  const checks = await desk.check(seen);
+  const made = checks.filter((c) => c.pass !== null);
+  same(`all ${made.length} of the page's checks pass: address, lockbox code, collector code, token`, made.length === 4 && made.every((c) => c.pass === true), true);
+
+  const wallet = await desk.throwaway();
+  const part = await desk.submit(await wallet.sign(await desk.payment(wallet.address, seen, toUnits("15"))));
+  say("ok", "a wallet with no role sends 15 XLM to the invoice's address", explorerTx(part.hash));
+  seen = await desk.load(lockbox, issued.number);
+  same("the page shows it Part paid, with 15 XLM waiting", `${seen.state} ${fromUnits(seen.waiting)}`, "Part paid 15");
+
+  const rest = await desk.submit(await wallet.sign(await desk.payment(wallet.address, seen, toUnits("30"))));
+  say("ok", "and then 30 XLM more, 5 over", explorerTx(rest.hash));
+  seen = await desk.load(lockbox, issued.number);
+  same("the page shows it paid and waiting to be collected", seen.state, "Paid, waiting to be collected");
+
+  const booked = await desk.submit(await wallet.sign(await desk.collection(wallet.address, seen)));
+  say("ok", "the same wallet collects it: no permission needed", explorerTx(booked.hash));
+  seen = await desk.load(lockbox, issued.number);
+  same("the page shows it Paid, 40 XLM booked, nothing waiting", `${seen.state} ${fromUnits(seen.paid)} ${fromUnits(seen.waiting)}`, "Paid 40 0");
+  const credit = await p.creditOn(issued.number);
+  same("the 5 XLM over is a credit for the buyer the invoice names, not for the wallet that paid",
+    `${fromUnits(credit.credit)} ${credit.refund_to === p.accounts().buyer}`, "5 true");
+  s = await p.state();
+  same("the books still equal the balance", s.tiesOut, true);
+}
+
 if (batch) {
   // The most `collect_many` accepts: ten invoice addresses, none of them
   // collected before, so ten collectors are deployed in one transaction.
@@ -82,7 +120,7 @@ if (batch) {
   same("one transaction collected all ten", fromUnits(many.collected), "10");
   s = await p.state();
   same("all ten are Paid, each with a collector at its address",
-    s.invoices.slice(1).every((i) => i.status === "Paid" && i.deployed), true);
+    s.invoices.slice(2).every((i) => i.status === "Paid" && i.deployed), true);
   same("the books still equal the balance", s.tiesOut, true);
 }
 

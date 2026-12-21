@@ -25,7 +25,7 @@ jobs:
         run: cargo fmt --all -- --check
       - name: Lint
         run: cargo clippy --workspace --all-targets -- -D warnings
-      # 41 tests, including 1,000 random call sequences. They load the
+      # 57 tests, including 1,000 random call sequences. They load the
       # collector and the pooled payer from wasm/, the files that are deployed.
       - name: Test
         run: cargo test --workspace
@@ -73,6 +73,9 @@ jobs:
       # which includes testnet having been reset since the record was made.
       - name: Live check of the recorded lockbox on testnet
         run: npm run demo
+      # Read-only. One recorded invoice as its buyer would check it.
+      - name: An invoice of the recorded lockbox, checked as a buyer would
+        run: npm run invoice -- 3
 
   playground:
     name: A new lockbox on testnet, end to end
@@ -86,6 +89,8 @@ jobs:
       - run: npm ci
       # New accounts from the faucet, a new lockbox, a payment to an invoice
       # address with nothing deployed there, a collection, a refund, a sweep.
-      # The same module the page runs. Depends on testnet and its faucet.
+      # Then an invoice paid the way its own page (docs/pay.html) pays it, by
+      # a wallet with no role. The same modules the pages run. Depends on
+      # testnet and its faucet.
       - name: Deploy and use a lockbox from nothing
         run: npm run playground

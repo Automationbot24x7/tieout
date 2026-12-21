@@ -61,7 +61,7 @@
   button:hover:not(:disabled), .button:hover { filter: brightness(1.15); text-decoration: none; }
   button:disabled { opacity: 0.55; cursor: default; }
   button.go { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
-  button.quiet { background: transparent; color: var(--ink); border-color: var(--line); }
+  button.quiet, .ghost-button { background: transparent; color: var(--ink); border-color: var(--line); }
   button.small { padding: 6px 10px; font-size: 13px; font-weight: 500; }
   button:focus-visible, a:focus-visible, input:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 
@@ -145,6 +145,7 @@
   .inv { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 14px; }
   .inv .addr { font-family: var(--mono); font-size: 12px; word-break: break-all; display: block; margin: 4px 0 8px; }
   .inv dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; margin: 0; }
+  .inv .open-inv { display: inline-block; margin-top: 10px; font-weight: 600; }
   .inv dt { color: var(--soft); } .inv dd { margin: 0; text-align: right; font-family: var(--mono); font-size: 13px; }
 
   /* recorded run */
@@ -183,6 +184,7 @@
     <nav>
       <a href="#try">Try it</a>
       <a href="#recorded">Recorded run</a>
+      <a href="#compare">Compared</a>
       <a href="#journal-section">Journal</a>
       <a href="#verify">Verify</a>
     </nav>
@@ -194,6 +196,7 @@
     <p class="lede">Every invoice gets its own contract address on Stellar. Pay it with a plain token transfer: no memo, no reference, no call to the lockbox. The contract itself, not an indexer or a bookkeeper, ties the money to the invoice and fixes who gets any refund.</p>
     <div class="cta">
       <a class="button" href="#try">Run one yourself, in this page</a>
+      <a class="button ghost-button" id="see-invoice" href="./pay.html">See an invoice</a>
       <span class="pill"><span class="dot" id="live-dot"></span><span id="live-pill">Checking the lockbox on testnet…</span></span>
     </div>
 
@@ -210,7 +213,7 @@
 
   <section id="try">
     <h2>Run your own lockbox</h2>
-    <p>Press start and this page makes four throwaway testnet accounts, deploys a new lockbox that holds test XLM, and lets you play each part. These are real testnet transactions, signed in your browser with keys that exist only in this tab. It takes about a minute.</p>
+    <p>Press start and this page makes four throwaway testnet accounts, deploys a new lockbox that holds test XLM, and lets you play each part. These are real testnet transactions, signed in your browser with keys that exist only in this tab. It takes about a minute. Each invoice you make also gets a page of its own, which you can pay from your own wallet instead.</p>
 
     <div class="play" id="play">
       <div class="actors">
@@ -252,6 +255,20 @@
     <div class="story" id="story"></div>
   </section>
 
+  <section id="compare">
+    <h2>Why a separate address, when Stellar has muxed ones</h2>
+    <p>Since Protocol 30 a contract can be paid at a muxed address that carries a 64-bit number, and other projects give each invoice one of those. The number travels in the token's event. A contract cannot read events, so something off chain has to read it and say which invoice was paid. Here the address is the reference, and the contract reads its own balance.</p>
+    <div class="scroll"><table>
+      <tr><th></th><th>A separate address per invoice (TieOut)</th><th>A muxed address per invoice</th></tr>
+      <tr><td>What the buyer does</td><td>One plain transfer, no memo</td><td>One plain transfer, no memo</td></tr>
+      <tr><td>Who decides which invoice it paid</td><td>The contract, from where the money arrived</td><td>Something off chain that reads the token's event: a backend, or the seller's own page</td></tr>
+      <tr><td>What has to keep running</td><td>Nothing. Anyone can collect, whenever</td><td>That event reader</td></tr>
+      <tr><td>An overpayment</td><td>A credit on chain, refundable only to the recipient the address commits to</td><td>Handled off chain: one project refunds it automatically, another leaves it unbooked</td></tr>
+      <tr><td>Transactions per invoice besides the buyer's</td><td>Two: the seller records it, and anyone collects, which deploys a 1.4 KB contract the first time</td><td>None, or the seller's calls to create and record it</td></tr>
+    </table></div>
+    <p class="soft">The right-hand column summarises two other entries in this hackathon as their source read on 21 December 2026. The README compares them by name, including what each does better than TieOut: it costs the most on chain of the three.</p>
+  </section>
+
   <section id="journal-section">
     <h2>The journal</h2>
     <p>The contract keeps a running hash of every money movement. This table recomputes it in your browser from the recorded entries. The last value must equal the one the contract stored when the seller closed the period.</p>
@@ -268,6 +285,7 @@
 npm install
 npm run demo         # read-only: the live lockbox against the record, about 20 seconds
 npm test             # offline: addresses, journal hash, deployed code hashes
+npm run invoice      # one invoice as its buyer would check it before paying
 npm run playground   # this page's playground, from Node, with assertions
 npm run fresh        # the whole recorded story again, from new accounts</pre>
   </section>
@@ -275,7 +293,7 @@ npm run fresh        # the whole recorded story again, from new accounts</pre>
   <section id="limits">
     <h2>What it does not do</h2>
     <ul class="plain">
-      <li><b>It does not make every payer able to pay.</b> An invoice address is a contract address, so the payer must send through the asset's contract. Wallets such as Freighter and xBull can. Most exchanges and banks today withdraw only to account addresses, and cannot.</li>
+      <li><b>It does not make every payer able to pay.</b> An invoice address is a contract address, so the payer must send through the asset's contract. Wallets that hold the buyer's own keys can, and each invoice's page asks the Varial wallet (formerly Freighter) to sign exactly that transfer. Most exchanges and banks today withdraw only to account addresses, and cannot.</li>
       <li><b>It does not know what was agreed.</b> A buyer can check that an address matches the terms they were given. Money sent to an address for terms the seller never recorded is not a payment; anyone can send it back to the customer that address was derived for.</li>
       <li><b>It does not stop an issuer.</b> A clawback is booked as a shortfall and blocks money leaving until someone covers it. It is not prevented.</li>
       <li><b>It has not been audited</b>, and holds test money on testnet only. The full list of limits is in the README.</li>
@@ -311,16 +329,18 @@ const explorer = (kind, id) => `https://stellar.expert/explorer/testnet/${kind}/
 const txLink = (hash, text) => el("a", { href: explorer("tx", hash), text: text ?? short(hash), class: "mono", target: "_blank", rel: "noopener" });
 const contractLink = (id, text) => el("a", { href: explorer("contract", id), text: text ?? short(id), class: "mono", target: "_blank", rel: "noopener" });
 const row = (cells, tag = "td") => el("tr", {}, ...cells.map((c) => (c instanceof Node && c.tagName === tag.toUpperCase() ? c : el(tag, {}, c))));
+const payPage = (lockbox, invoice) => `./pay.html?lockbox=${lockbox}&invoice=${invoice}`;
 const hex = (bytes) => [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");
 
 const sdkReady = new Promise((resolve, reject) => {
-  const s = el("script", { src: SDK });
+  const s = el("script", { src: SDK, integrity: "sha384-aNdKfB2RHoGc/Ywyjf+Uuen9CehQ/YPSLNiD8kYm1EyaTmGwXOwKeou7PYdo1rqm", crossorigin: "anonymous" });
   s.onload = () => resolve(window.StellarSdk);
   s.onerror = () => reject(new Error("could not load the Stellar SDK from the CDN"));
   document.head.append(s);
 });
 
 // ---- header ---------------------------------------------------------------------
+$("see-invoice").href = payPage(C.lockbox, E.invoices[0].invoice);
 $("lockbox").textContent = C.lockbox;
 $("lockbox").href = explorer("contract", C.lockbox);
 $("recorded-line").textContent = `Recorded ${new Date(E.created).toUTCString()}: ${E.steps.length} transactions, ${E.refused.length} refused attempts, ${E.checks.length} checks.`;
@@ -347,7 +367,8 @@ function invoices(liveByNumber) {
     const who = inv.customer_id ? `${short(inv.customer)} · customer ${inv.customer_id}` : short(inv.customer);
     const status = live ? `${live.status} · ${money(live.paid)} paid` : "recorded";
     t.append(row([
-      String(inv.invoice), el("td", { class: "num", text: money(inv.amount) }), el("td", { class: "mono", text: who }),
+      el("a", { href: payPage(C.lockbox, inv.invoice), text: `No. ${inv.invoice}`, title: "This invoice as its buyer sees it" }),
+      el("td", { class: "num", text: money(inv.amount) }), el("td", { class: "mono", text: who }),
       el("td", {}, contractLink(inv.address, inv.address)), el("td", {}, el("span", { class: `tag ${live ? "ok" : "wait"}`, text: status })),
     ]));
   }
@@ -507,7 +528,7 @@ async function run(action) {
   try {
     await action();
   } catch (err) {
-    if (!err.refusal) console.error(err);
+    if (!err.refusal && !err.expected) console.error(err);
     $("oops").textContent = err.refusal ? `The contract refused: ${err.refusal}.` : `${err.message ?? err}`;
     $("oops").hidden = false;
   } finally {
@@ -547,7 +568,8 @@ function drawBooks(s) {
       el("dt", { text: "Applied so far" }), el("dd", { text: `${money(inv.paid)} XLM` }),
       el("dt", { text: "Waiting at the address" }), el("dd", { text: `${money(inv.waiting)} XLM` }),
       el("dt", { text: "Contract at the address" }), el("dd", { text: inv.deployed ? "collector" : "none yet" }),
-      el("dt", { text: "Derived in this page" }), el("dd", { text: inv.derived === inv.address ? "same address" : "DIFFERENT" })))));
+      el("dt", { text: "Derived in this page" }), el("dd", { text: inv.derived === inv.address ? "same address" : "DIFFERENT" })),
+    el("a", { class: "open-inv", href: payPage(play.p.lockbox, inv.number), target: "_blank", rel: "noopener", text: "Open this invoice as its buyer sees it →" }))));
 }
 async function refresh() {
   play.state = await play.p.state();
@@ -596,6 +618,12 @@ function stepPay(S, due = play.current.amount) {
       const paid = await play.p.pay(play.current.number, read("amt-pay", S));
       await refresh();
       stepCollect(S, paid.emptyBefore);
+    }),
+    button("I paid it from my own wallet", "quiet", async () => {
+      const mine = (await refresh()).invoices.find((i) => i.number === play.current.number);
+      if (mine.waiting > 0n) return stepCollect(S, !mine.deployed);
+      if (mine.paid > 0n) return afterCollect(S);
+      throw Object.assign(new Error("Nothing has reached this invoice's address yet. Open the invoice below as its buyer sees it, and pay it from a wallet such as Varial (formerly Freighter)."), { expected: true });
     }));
 }
 function stepCollect(S, wasEmpty) {

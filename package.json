@@ -17,7 +17,8 @@
     "build": "stellar contract build && node app/build.mjs",
     "test:contracts": "cargo test",
     "serve": "node app/serve.mjs",
-    "playground": "node app/playground.mjs"
+    "playground": "node app/playground.mjs",
+    "invoice": "node app/invoice.mjs"
   },
   "dependencies": {
     "@stellar/stellar-sdk": "^17.5.0"
