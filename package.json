@@ -1,0 +1,24 @@
+{
+  "name": "tieout",
+  "version": "0.1.0",
+  "description": "A receivables lockbox on Stellar where every invoice has its own address",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "demo": "node app/verify.mjs",
+    "fresh": "node app/fresh.mjs",
+    "test": "node --test test/",
+    "extend": "node app/extend.mjs",
+    "page": "node app/page.mjs",
+    "build": "stellar contract build && node app/build.mjs",
+    "test:contracts": "cargo test",
+    "serve": "node app/serve.mjs"
+  },
+  "dependencies": {
+    "@stellar/stellar-sdk": "^17.5.0"
+  }
+}

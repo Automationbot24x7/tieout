@@ -1,0 +1,66 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  contracts:
+    name: Contract tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy
+          rustup default stable
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-test-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+      - name: Format
+        run: cargo fmt --all -- --check
+      - name: Lint
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      # 41 tests, including 1,000 random call sequences. They load the
+      # collector and the pooled payer from wasm/, the files that are deployed.
+      - name: Test
+        run: cargo test --workspace
+
+  build:
+    name: Contracts build from source
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust with the contract target
+        run: |
+          rustup toolchain install stable --profile minimal --target wasm32v1-none
+          rustup default stable
+      - name: Install Stellar CLI 30.1.0
+        run: |
+          curl -fsSL -o cli.tar.gz https://github.com/stellar/stellar-cli/releases/download/v30.1.0/stellar-cli-30.1.0-x86_64-unknown-linux-gnu.tar.gz
+          mkdir cli && tar -xzf cli.tar.gz -C cli
+          install "$(find cli -type f -name stellar | head -n 1)" "$HOME/.cargo/bin/stellar"
+          stellar --version
+      - name: Build
+        run: stellar contract build
+      # Informational: a different toolchain may produce different bytes than
+      # the files in wasm/, which were built on Windows.
+      - name: Hashes of this build and of wasm/
+        run: sha256sum target/wasm32v1-none/release/tieout.wasm target/wasm32v1-none/release/collector.wasm target/wasm32v1-none/release/pooled_payer.wasm wasm/*.wasm
+
+  scripts:
+    name: Offline checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Offline checks against the bundled testnet record
+        run: npm test

@@ -1,0 +1,7 @@
+target/
+node_modules/
+.env
+.stellar/
+*.keys.json
+test_snapshots/
+.claude/

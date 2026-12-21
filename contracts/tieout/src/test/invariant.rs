@@ -1,0 +1,431 @@
+//! Random sequences of every call, checked against an independent model.
+//!
+//! The model below re-implements the accounting rules, and the journal hash,
+//! in plain Rust. After every step the contract's books and journal hash must
+//! equal the model's, the token balance must equal the books, and the
+//! treasury must hold exactly what was swept.
+
+extern crate std;
+
+use super::{mux, World};
+use crate::InvoiceStatus;
+use soroban_sdk::{vec, Address, Bytes, BytesN, Env};
+use std::vec::Vec;
+
+const SEQUENCES: u64 = 1_000;
+const STEPS: u32 = 28;
+
+/// xorshift64*: small, deterministic, and good enough to mix call orders.
+struct Rng(u64);
+
+impl Rng {
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 >> 12;
+        self.0 ^= self.0 << 25;
+        self.0 ^= self.0 >> 27;
+        self.0.wrapping_mul(0x2545_F491_4F6C_DD1D)
+    }
+    fn below(&mut self, n: u64) -> u64 {
+        self.next() % n
+    }
+    fn amount(&mut self, max: u64) -> i128 {
+        (1 + self.below(max)) as i128
+    }
+}
+
+struct ModelInvoice {
+    amount: i128,
+    paid: i128,
+    cancelled: bool,
+    /// Sent to the invoice address and not yet collected.
+    waiting: i128,
+    address: Address,
+}
+
+impl ModelInvoice {
+    fn due(&self) -> i128 {
+        if self.cancelled {
+            0
+        } else {
+            self.amount - self.paid
+        }
+    }
+}
+
+struct Model {
+    env: Env,
+    invoices: Vec<ModelInvoice>,
+    /// Credit left on each receipt, in receipt order.
+    receipts: Vec<i128>,
+    applied: i128,
+    credits: i128,
+    parked: i128,
+    reserved: i128,
+    shortfall: i128,
+    swept: i128,
+    /// Balance changes the contract has not seen yet: stray transfers in,
+    /// clawbacks out. The next successful call books the net.
+    drift: i128,
+    /// Proposals awaiting the checker: evidence number, invoice index, amount.
+    pending: Vec<(u8, usize, i128)>,
+    evidence: u8,
+    requests: u64,
+    entries: u64,
+    hash: [u8; 32],
+}
+
+impl Model {
+    fn new(env: &Env) -> Self {
+        Model {
+            env: env.clone(),
+            invoices: Vec::new(),
+            receipts: Vec::new(),
+            applied: 0,
+            credits: 0,
+            parked: 0,
+            reserved: 0,
+            shortfall: 0,
+            swept: 0,
+            drift: 0,
+            pending: Vec::new(),
+            evidence: 0,
+            requests: 0,
+            entries: 0,
+            hash: [0; 32],
+        }
+    }
+
+    /// One journal entry: 81 bytes, hashed onto the chain.
+    fn note(&mut self, kind: u8, reference: u64, amount: i128, applied: i128) {
+        self.entries += 1;
+        let mut b = Bytes::from_array(&self.env, &self.hash);
+        b.extend_from_array(&self.entries.to_be_bytes());
+        b.push_back(kind);
+        b.extend_from_array(&reference.to_be_bytes());
+        b.extend_from_array(&amount.to_be_bytes());
+        b.extend_from_array(&applied.to_be_bytes());
+        self.hash = self.env.crypto().sha256(&b).to_array();
+    }
+
+    /// The shortfall once the next call has booked any clawback.
+    fn shortfall_once_booked(&self) -> i128 {
+        self.shortfall + (-self.drift).max(0)
+    }
+
+    /// What every successful state-changing call does first.
+    fn book(&mut self) {
+        let drift = core::mem::take(&mut self.drift);
+        if drift > 0 {
+            self.parked += drift;
+            self.note(6, 0, drift, 0);
+        } else if drift < 0 {
+            self.shortfall -= drift;
+            self.note(7, 0, -drift, 0);
+        }
+    }
+
+    fn receive(&mut self, i: usize, kind: u8, got: i128) {
+        let applied = got.min(self.invoices[i].due());
+        self.invoices[i].paid += applied;
+        self.applied += applied;
+        self.credits += got - applied;
+        self.receipts.push(got - applied);
+        self.note(kind, i as u64 + 1, got, applied);
+    }
+}
+
+fn evidence(w: &World, n: u8) -> BytesN<32> {
+    BytesN::from_array(&w.env, &[n; 32])
+}
+
+fn check(w: &World, m: &Model) {
+    let s = w.lockbox.status();
+    let b = &s.books;
+    assert_eq!(
+        (
+            b.applied,
+            b.credits,
+            b.parked,
+            b.reserved,
+            b.shortfall,
+            b.swept
+        ),
+        (
+            m.applied,
+            m.credits,
+            m.parked,
+            m.reserved,
+            m.shortfall,
+            m.swept
+        ),
+    );
+    assert_eq!(
+        (s.unbooked, s.shortfall),
+        (m.drift.max(0), m.shortfall_once_booked())
+    );
+    // The money rule.
+    assert_eq!(
+        s.balance + s.shortfall - s.unbooked,
+        b.applied + b.credits + b.parked + b.reserved
+    );
+    assert_eq!(w.balance(&w.treasury), b.swept);
+    assert_eq!(b.receipts as usize, m.receipts.len());
+    assert_eq!((b.entries, b.journal.to_array()), (m.entries, m.hash));
+}
+
+fn run(seed: u64) {
+    let w = World::new();
+    let mut rng = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
+    let mut m = Model::new(&w.env);
+    let payers = [
+        w.funded(1_000_000),
+        w.funded(1_000_000),
+        w.funded(1_000_000),
+    ];
+
+    for _ in 0..STEPS {
+        let payer = &payers[rng.below(3) as usize];
+        let pick = |rng: &mut Rng, m: &Model| rng.below(m.invoices.len().max(1) as u64) as usize;
+        match rng.below(16) {
+            // create an invoice, sometimes for a pooled customer
+            0 | 1 => {
+                let id = m.invoices.len() as u64 + 1;
+                let amount = rng.amount(1_000);
+                let sub = if rng.below(2) == 0 {
+                    Some(rng.next())
+                } else {
+                    None
+                };
+                let address = w.lockbox.create_invoice(&id, &amount, mux(payer, sub));
+                m.invoices.push(ModelInvoice {
+                    amount,
+                    paid: 0,
+                    cancelled: false,
+                    waiting: 0,
+                    address,
+                });
+            }
+            // pay link
+            2 | 3 if !m.invoices.is_empty() => {
+                let i = pick(&mut rng, &m);
+                let amount = rng.amount(1_500);
+                w.lockbox.pay(payer, &(i as u64 + 1), &amount, &None);
+                m.book();
+                m.receive(i, 1, amount);
+            }
+            // plain transfer to an invoice address
+            4 | 5 if !m.invoices.is_empty() => {
+                let i = pick(&mut rng, &m);
+                let amount = rng.amount(1_500);
+                w.token.transfer(payer, &m.invoices[i].address, &amount);
+                m.invoices[i].waiting += amount;
+            }
+            // collect one
+            6 if !m.invoices.is_empty() => {
+                let i = pick(&mut rng, &m);
+                let waiting = m.invoices[i].waiting;
+                let result = w.lockbox.try_collect(&(i as u64 + 1));
+                if waiting > 0 {
+                    assert_eq!(result, Ok(Ok(waiting)));
+                    m.book();
+                    m.invoices[i].waiting = 0;
+                    m.receive(i, 2, waiting);
+                } else {
+                    assert!(result.is_err());
+                }
+            }
+            // collect several
+            7 if !m.invoices.is_empty() => {
+                let picks = [pick(&mut rng, &m), pick(&mut rng, &m), pick(&mut rng, &m)];
+                let ids = vec![
+                    &w.env,
+                    picks[0] as u64 + 1,
+                    picks[1] as u64 + 1,
+                    picks[2] as u64 + 1,
+                ];
+                w.lockbox.collect_many(&ids);
+                m.book();
+                for i in picks {
+                    let waiting = core::mem::take(&mut m.invoices[i].waiting);
+                    if waiting > 0 {
+                        m.receive(i, 2, waiting);
+                    }
+                }
+            }
+            // stray money straight to the lockbox
+            8 => {
+                let amount = rng.amount(50);
+                w.token.transfer(payer, w.id(), &amount);
+                m.drift += amount;
+            }
+            // sweep: nothing leaves during a shortfall
+            9 => {
+                let result = w.lockbox.try_sweep();
+                if m.applied > 0 && m.shortfall_once_booked() == 0 {
+                    assert_eq!(result, Ok(Ok(m.applied)));
+                    m.book();
+                    let amount = core::mem::take(&mut m.applied);
+                    m.swept += amount;
+                    m.note(5, 0, amount, 0);
+                } else {
+                    assert!(result.is_err());
+                }
+            }
+            // refund part of a receipt's credit to its recorded recipient
+            10 if !m.receipts.is_empty() => {
+                let n = rng.below(m.receipts.len() as u64) as usize;
+                let credit = m.receipts[n];
+                if credit > 0 {
+                    let amount = rng.amount(credit as u64);
+                    let receipt = n as u64 + 1;
+                    let r = w.lockbox.receipt(&receipt);
+                    m.requests += 1;
+                    let result = w.lockbox.try_refund(
+                        &w.seller,
+                        &receipt,
+                        &m.requests,
+                        &amount,
+                        mux(&r.refund_to, r.refund_id),
+                    );
+                    if m.shortfall_once_booked() == 0 {
+                        assert_eq!(result, Ok(Ok(())));
+                        m.book();
+                        m.receipts[n] -= amount;
+                        m.credits -= amount;
+                        m.note(4, receipt, amount, 0);
+                    } else {
+                        assert!(result.is_err());
+                    }
+                }
+            }
+            // propose releasing parked money
+            11 if !m.invoices.is_empty() => {
+                let i = pick(&mut rng, &m);
+                w.lockbox.park();
+                m.book();
+                if m.parked > 0 {
+                    let amount = rng.amount(m.parked as u64);
+                    m.evidence += 1;
+                    w.lockbox
+                        .propose(&evidence(&w, m.evidence), &0, &(i as u64 + 1), &amount);
+                    m.parked -= amount;
+                    m.reserved += amount;
+                    m.pending.push((m.evidence, i, amount));
+                }
+            }
+            // the oldest proposal is approved, rejected or withdrawn
+            12 if !m.pending.is_empty() => {
+                let (ev, i, amount) = m.pending.remove(0);
+                let ev = evidence(&w, ev);
+                let due = m.invoices[i].due();
+                let decision = rng.below(4);
+                if due == 0 {
+                    assert!(w.lockbox.try_approve(&ev, &0).is_err());
+                }
+                if due > 0 && decision < 2 {
+                    w.lockbox.approve(&ev, &0);
+                    m.book();
+                    // Capped at what is owed; the rest goes back to parked.
+                    let released = amount.min(due);
+                    m.reserved -= amount;
+                    m.parked += amount - released;
+                    m.receive(i, 3, released);
+                } else {
+                    if decision == 3 {
+                        w.lockbox.withdraw(&ev, &0);
+                    } else {
+                        w.lockbox.reject(&ev, &0);
+                    }
+                    m.book();
+                    m.reserved -= amount;
+                    m.parked += amount;
+                }
+            }
+            // the issuer claws some of the lockbox's balance back
+            13 => {
+                let held = w.balance(&w.id());
+                if held > 0 {
+                    let amount = rng.amount(held.min(60) as u64);
+                    w.asset.clawback(&w.id(), &amount);
+                    m.drift -= amount;
+                }
+            }
+            // someone covers part of the shortfall
+            14 => {
+                let missing = m.shortfall_once_booked();
+                if missing > 0 {
+                    let amount = rng.amount(missing as u64);
+                    assert_eq!(w.lockbox.cover(payer, &amount), amount);
+                    m.book();
+                    m.shortfall -= amount;
+                    m.note(8, 0, amount, 0);
+                } else {
+                    assert!(w.lockbox.try_cover(payer, &1).is_err());
+                }
+            }
+            // cancel, or close the period
+            _ if !m.invoices.is_empty() => {
+                let i = pick(&mut rng, &m);
+                if rng.below(2) == 0 {
+                    let open = m.invoices[i].due() > 0;
+                    assert_eq!(w.lockbox.try_cancel_invoice(&(i as u64 + 1)).is_ok(), open);
+                    m.invoices[i].cancelled |= open;
+                } else {
+                    let result = w.lockbox.try_close();
+                    let allowed = m.reserved == 0 && m.shortfall_once_booked() == 0;
+                    assert_eq!(result.is_ok(), allowed);
+                    if allowed {
+                        m.book();
+                        let snapshot = result.unwrap().unwrap();
+                        assert_eq!(snapshot.journal.to_array(), m.hash);
+                    }
+                }
+            }
+            _ => {}
+        }
+        check(&w, &m);
+    }
+
+    // Every invoice agrees with the model, and no invoice is over-applied.
+    for (i, mi) in m.invoices.iter().enumerate() {
+        let inv = w.lockbox.invoice(&(i as u64 + 1));
+        assert_eq!(inv.paid, mi.paid);
+        assert!(inv.paid <= inv.amount);
+        assert_eq!(inv.status == InvoiceStatus::Cancelled, mi.cancelled);
+        assert_eq!(w.lockbox.uncollected(&(i as u64 + 1)), mi.waiting);
+    }
+    // Every receipt's remaining credit agrees, and they sum to the credits bucket.
+    let mut total = 0;
+    for (n, credit) in m.receipts.iter().enumerate() {
+        assert_eq!(w.lockbox.receipt(&(n as u64 + 1)).credit, *credit);
+        total += credit;
+    }
+    assert_eq!(total, w.lockbox.status().books.credits);
+}
+
+// Four tests so the sequences run on four threads.
+fn quarter(n: u64) {
+    for seed in (n * SEQUENCES / 4 + 1)..=((n + 1) * SEQUENCES / 4) {
+        run(seed);
+    }
+}
+
+#[test]
+fn the_money_rule_holds_over_random_sequences_1() {
+    quarter(0);
+}
+
+#[test]
+fn the_money_rule_holds_over_random_sequences_2() {
+    quarter(1);
+}
+
+#[test]
+fn the_money_rule_holds_over_random_sequences_3() {
+    quarter(2);
+}
+
+#[test]
+fn the_money_rule_holds_over_random_sequences_4() {
+    quarter(3);
+}

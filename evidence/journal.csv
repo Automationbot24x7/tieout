@@ -1,0 +1,30 @@
+entry,kind,reference,account,debit,credit
+1,pay-link receipt,1,Cash in lockbox,100.0000000,
+1,pay-link receipt,1,Accounts receivable,,100.0000000
+2,invoice-address receipt,2,Cash in lockbox,500.0000000,
+2,invoice-address receipt,2,Accounts receivable,,500.0000000
+3,invoice-address receipt,5,Cash in lockbox,120.0000000,
+3,invoice-address receipt,5,Accounts receivable,,120.0000000
+4,invoice-address receipt,5,Cash in lockbox,180.0000000,
+4,invoice-address receipt,5,Accounts receivable,,180.0000000
+5,pay-link receipt,3,Cash in lockbox,950.0000000,
+5,pay-link receipt,3,Accounts receivable,,900.0000000
+5,pay-link receipt,3,Customer credits,,50.0000000
+6,refund,5,Customer credits,50.0000000,
+6,refund,5,Cash in lockbox,,50.0000000
+7,parked,0,Cash in lockbox,250.0000000,
+7,parked,0,Unapplied cash,,250.0000000
+8,released receipt,4,Unapplied cash,250.0000000,
+8,released receipt,4,Accounts receivable,,250.0000000
+9,parked,0,Cash in lockbox,0.0000001,
+9,parked,0,Unapplied cash,,0.0000001
+10,sweep,0,Treasury,2050.0000000,
+10,sweep,0,Cash in lockbox,,2050.0000000
+11,pay-link receipt,1,Cash in lockbox,10.0000000,
+11,pay-link receipt,1,Customer credits,,10.0000000
+12,clawback booked,0,Clawed back by issuer,4.0000000,
+12,clawback booked,0,Cash in lockbox,,4.0000000
+13,clawback covered,0,Cash in lockbox,4.0000000,
+13,clawback covered,0,Clawed back by issuer,,4.0000000
+14,refund,7,Customer credits,10.0000000,
+14,refund,7,Cash in lockbox,,10.0000000
