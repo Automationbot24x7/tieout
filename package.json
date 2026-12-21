@@ -11,7 +11,7 @@
   "scripts": {
     "demo": "node app/verify.mjs",
     "fresh": "node app/fresh.mjs",
-    "test": "node --test test/",
+    "test": "node --test \"test/*.test.mjs\"",
     "extend": "node app/extend.mjs",
     "page": "node app/page.mjs",
     "build": "stellar contract build && node app/build.mjs",

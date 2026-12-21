@@ -79,7 +79,7 @@ Runs `stellar contract build` and copies the results into `wasm/`. Plain `cargo 
 | Journal hash determines the books and matches on chain | `test/journal.test.mjs`; section 2 of `npm run demo`; test `two_histories_with_the_same_amounts_but_different_books_hash_differently` |
 | Parked money needs two different keys | Test `maker_and_checker_cannot_stand_in_for_each_other`; the on-chain refusal in `evidence/testnet.json` |
 | Clawback is booked and blocks money leaving | Steps keyed `clawback` and `cover`; test `a_clawback_is_booked_and_stops_money_leaving_until_it_is_covered` |
-| `wasm/` is what is deployed | `test/evidence.test.mjs` compares sha256 of each file with the recorded code hash |
+| `wasm/` is what is deployed, and is what this source builds to | `test/evidence.test.mjs` compares sha256 of each file with the recorded code hash; the CI job "Contracts build from source" rebuilds and compares byte for byte |
 
 ## What is not claimed
 

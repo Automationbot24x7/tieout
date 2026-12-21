@@ -47,10 +47,15 @@ jobs:
           stellar --version
       - name: Build
         run: stellar contract build
-      # Informational: a different toolchain may produce different bytes than
-      # the files in wasm/, which were built on Windows.
-      - name: Hashes of this build and of wasm/
-        run: sha256sum target/wasm32v1-none/release/tieout.wasm target/wasm32v1-none/release/collector.wasm target/wasm32v1-none/release/pooled_payer.wasm wasm/*.wasm
+      # The files in wasm/ are the ones deployed on testnet (npm test checks
+      # their hashes against the recorded deployment). This proves they are
+      # what the source in this commit builds to.
+      - name: Built contracts are byte-identical to wasm/
+        run: |
+          for c in tieout collector pooled_payer; do
+            sha256sum "target/wasm32v1-none/release/$c.wasm" "wasm/$c.wasm"
+            cmp "target/wasm32v1-none/release/$c.wasm" "wasm/$c.wasm"
+          done
 
   scripts:
     name: Offline checks
@@ -64,3 +69,7 @@ jobs:
       - run: npm ci
       - name: Offline checks against the bundled testnet record
         run: npm test
+      # Read-only. Fails if the recorded lockbox no longer matches testnet,
+      # which includes testnet having been reset since the record was made.
+      - name: Live check of the recorded lockbox on testnet
+        run: npm run demo

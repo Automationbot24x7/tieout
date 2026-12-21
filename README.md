@@ -169,7 +169,7 @@ docs/                   index.html (status page), DESIGN.md
 
 ## Building from source
 
-`npm run build` needs Rust with the `wasm32v1-none` target and Stellar CLI 30. The files in `wasm/` were built with rustc 1.100.1 on Windows. Another toolchain may produce different bytes, and `npm test` will then report that `wasm/` no longer matches the recorded deployment; `npm run fresh` deploys whatever is in `wasm/` and records it anew.
+`npm run build` needs Rust with the `wasm32v1-none` target and Stellar CLI 30. The build is reproducible: CI rebuilds the contracts on Linux and fails unless the result is byte-identical to the files in `wasm/`, which were built on Windows with rustc 1.100.1, and `npm test` checks that those files hash to the code deployed on testnet. A different compiler version may produce different bytes.
 
 ## How this was built
 
