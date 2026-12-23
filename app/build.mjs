@@ -4,7 +4,7 @@ import { copyFileSync, mkdirSync, readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 
 mkdirSync(new URL("../wasm/", import.meta.url), { recursive: true });
-for (const name of ["tieout", "collector", "pooled_payer"]) {
+for (const name of ["tieout", "collector", "pooled_payer", "gateway", "lookalike"]) {
   const from = new URL(`../target/wasm32v1-none/release/${name}.wasm`, import.meta.url);
   const to = new URL(`../wasm/${name}.wasm`, import.meta.url);
   copyFileSync(from, to);

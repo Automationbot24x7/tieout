@@ -193,7 +193,7 @@
   <div class="hero">
     <p class="eyebrow">A receivables lockbox on Stellar · testnet</p>
     <h1>Invoices that <em>match their own payments.</em></h1>
-    <p class="lede">Every invoice gets its own contract address on Stellar. Pay it with a plain token transfer: no memo, no reference, no call to the lockbox. The contract itself, not an indexer or a bookkeeper, ties the money to the invoice and fixes who gets any refund.</p>
+    <p class="lede">Every invoice gets its own contract address on Stellar. Pay it with a plain token transfer: no memo, no reference, no call to the lockbox. The contract itself, not an indexer or a bookkeeper, ties the money to the invoice and fixes who gets any refund. Paying from an exchange works too, through an ordinary account that nothing can sign for.</p>
     <div class="cta">
       <a class="button" href="#try">Run one yourself, in this page</a>
       <a class="button ghost-button" id="see-invoice" href="./pay.html">See an invoice</a>
@@ -264,6 +264,7 @@
       <tr><td>Who decides which invoice it paid</td><td>The contract, from where the money arrived</td><td>Something off chain that reads the token's event: a backend, or the seller's own page</td></tr>
       <tr><td>What has to keep running</td><td>Nothing. Anyone can collect, whenever</td><td>That event reader</td></tr>
       <tr><td>An overpayment</td><td>A credit on chain, refundable only to the recipient the address commits to</td><td>Handled off chain: one project refunds it automatically, another leaves it unbooked</td></tr>
+      <tr><td>A payer who can only send an ordinary payment, such as an exchange withdrawal</td><td>Pays an ordinary account with no signers and one route, to the invoice's address. About 2.5 XLM per account at testnet's rates</td><td>Cannot pay: a muxed address has to be paid through the asset's contract</td></tr>
       <tr><td>Transactions per invoice besides the buyer's</td><td>Two: the seller records it, and anyone collects, which deploys a 1.4 KB contract the first time</td><td>None, or the seller's calls to create and record it</td></tr>
     </table></div>
     <p class="soft">The right-hand column summarises two other entries in this hackathon as their source read on 21 December 2026. The README compares them by name, including what each does better than TieOut: it costs the most on chain of the three.</p>
@@ -286,6 +287,7 @@ npm install
 npm run demo         # read-only: the live lockbox against the record, about 20 seconds
 npm test             # offline: addresses, journal hash, deployed code hashes
 npm run invoice      # one invoice as its buyer would check it before paying
+npm run invoice -- 7 # the invoice paid by an ordinary payment, with its pay-in address checked
 npm run playground   # this page's playground, from Node, with assertions
 npm run fresh        # the whole recorded story again, from new accounts</pre>
   </section>
@@ -293,7 +295,7 @@ npm run fresh        # the whole recorded story again, from new accounts</pre>
   <section id="limits">
     <h2>What it does not do</h2>
     <ul class="plain">
-      <li><b>It does not make every payer able to pay.</b> An invoice address is a contract address, so the payer must send through the asset's contract. Wallets that hold the buyer's own keys can, and each invoice's page asks the Varial wallet (formerly Freighter) to sign exactly that transfer. Most exchanges and banks today withdraw only to account addresses, and cannot.</li>
+      <li><b>Paying from an exchange takes an extra account, and that account has limits.</b> An invoice address is a contract address, which an exchange withdrawal cannot name. Each invoice's page can make a pay-in address for it: an ordinary account that nothing can sign for and that passes money on to that invoice only. It costs about 2 XLM that are never recovered, it works for 90 days by default, and money sent after that is stuck. It was run on testnet with ordinary payments; no exchange took part.</li>
       <li><b>It does not know what was agreed.</b> A buyer can check that an address matches the terms they were given. Money sent to an address for terms the seller never recorded is not a payment; anyone can send it back to the customer that address was derived for.</li>
       <li><b>It does not stop an issuer.</b> A clawback is booked as a shortfall and blocks money leaving until someone covers it. It is not prevented.</li>
       <li><b>It has not been audited</b>, and holds test money on testnet only. The full list of limits is in the README.</li>

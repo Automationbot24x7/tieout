@@ -119,12 +119,12 @@ export async function view(source, contract, fn, ...args) {
  * because a signature is missing passes simulation; that one is submitted and
  * fails on chain, leaving a transaction hash.
  */
-export async function rejected(kp, op) {
+export async function rejected(kp, op, errors = ERRORS) {
   const tx = await build(kp, op);
   const sim = await server.simulateTransaction(tx);
   if (rpc.Api.isSimulationError(sim)) {
     const code = /Error\(Contract, #(\d+)\)/.exec(sim.error)?.[1];
-    return { how: "simulation", error: code ? ERRORS[Number(code)] ?? `#${code}` : firstLine(sim.error) };
+    return { how: "simulation", error: code ? errors[Number(code)] ?? `#${code}` : firstLine(sim.error) };
   }
   const prepared = rpc.assembleTransaction(tx, sim).build();
   prepared.sign(kp);
@@ -141,6 +141,16 @@ export async function rejected(kp, op) {
 const firstLine = (s) => s.split("\n").find((l) => l.trim())?.trim().slice(0, 160) ?? s;
 
 export const rejectedCall = (kp, contract, fn, ...args) => rejected(kp, new Contract(contract).call(fn, ...args));
+
+/** A key as the pages' modules expect a wallet: an address and something that signs. */
+export const walletOf = (kp) => ({
+  address: kp.publicKey(),
+  sign: async (envelope) => {
+    const tx = TransactionBuilder.fromXDR(envelope, PASSPHRASE);
+    tx.sign(kp);
+    return tx.toXDR();
+  },
+});
 
 /** Uploads a contract's code and returns its hash. */
 export async function upload(kp, name) {
@@ -210,6 +220,20 @@ export async function liveUntil(keys) {
 }
 
 /** Extends the lifetime of `keys` so each lasts at least `ledgers` more. Anyone may pay for this. */
+/**
+ * What the network would charge, in stroops, to keep `keys` alive until
+ * `ledgers` from now. Simulated for `source`; nothing is sent.
+ */
+export async function lifetimeQuote(source, keys, ledgers) {
+  const tx = new TransactionBuilder(await server.getAccount(source), { fee: "100", networkPassphrase: PASSPHRASE })
+    .addOperation(Operation.extendFootprintTtl({ extendTo: ledgers }))
+    .setSorobanData(new SorobanDataBuilder().setReadOnly(keys).build())
+    .setTimeout(0).build();
+  const sim = await server.simulateTransaction(tx);
+  if (sim.error) throw new Error(`could not quote a lifetime extension: ${sim.error}`);
+  return BigInt(sim.minResourceFee);
+}
+
 export async function extendLifetime(kp, keys, ledgers) {
   const account = await server.getAccount(kp.publicKey());
   const tx = new TransactionBuilder(account, { fee: "100000", networkPassphrase: PASSPHRASE })

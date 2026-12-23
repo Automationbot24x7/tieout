@@ -25,8 +25,9 @@ jobs:
         run: cargo fmt --all -- --check
       - name: Lint
         run: cargo clippy --workspace --all-targets -- -D warnings
-      # 57 tests, including 1,000 random call sequences. They load the
-      # collector and the pooled payer from wasm/, the files that are deployed.
+      # 72 tests: 57 of the lockbox, including 1,000 random call sequences,
+      # and 15 of the gateway. They load the other contracts from wasm/, the
+      # files that are deployed.
       - name: Test
         run: cargo test --workspace
 
@@ -52,7 +53,7 @@ jobs:
       # what the source in this commit builds to.
       - name: Built contracts are byte-identical to wasm/
         run: |
-          for c in tieout collector pooled_payer; do
+          for c in tieout collector pooled_payer gateway lookalike; do
             sha256sum "target/wasm32v1-none/release/$c.wasm" "wasm/$c.wasm"
             cmp "target/wasm32v1-none/release/$c.wasm" "wasm/$c.wasm"
           done
@@ -76,6 +77,10 @@ jobs:
       # Read-only. One recorded invoice as its buyer would check it.
       - name: An invoice of the recorded lockbox, checked as a buyer would
         run: npm run invoice -- 3
+      # The invoice that was paid by a classic payment, with its pay-in
+      # account's five checks.
+      - name: The invoice paid through a pay-in account
+        run: npm run invoice -- 7
 
   playground:
     name: A new lockbox on testnet, end to end
@@ -90,7 +95,10 @@ jobs:
       # New accounts from the faucet, a new lockbox, a payment to an invoice
       # address with nothing deployed there, a collection, a refund, a sweep.
       # Then an invoice paid the way its own page (docs/pay.html) pays it, by
-      # a wallet with no role. The same modules the pages run. Depends on
-      # testnet and its faucet.
+      # a wallet with no role, and one paid by a classic payment to a pay-in
+      # account, the way an exchange pays. Last, two rigged look-alikes of
+      # such an account, one of them made by a contract that swaps its own
+      # code afterwards, which the checks must turn down. The same modules
+      # the pages run. Depends on testnet and its faucet.
       - name: Deploy and use a lockbox from nothing
         run: npm run playground

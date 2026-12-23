@@ -9,6 +9,9 @@ import { balances, journalFromEvents, journalFromRecord, journalHash, KINDS } fr
 import { loadEvidence } from "./evidence.mjs";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import * as S from "@stellar/stellar-sdk";
+import { createInvoiceDesk } from "../docs/invoice.js";
+import { createPayIn } from "../docs/payin.js";
 
 const e = loadEvidence();
 const c = e.contracts;
@@ -99,7 +102,18 @@ for (const inv of e.invoices) {
 }
 console.log(`        money in transit (sent, not yet collected): ${money(inTransit)} TUSD`);
 
-console.log("\n4. How long this stays readable");
+if (e.payin && c.gateway) {
+  console.log(`\n4. Invoice ${e.payin.invoice} was paid by an ordinary payment to ${e.payin.account}`);
+  const loadWasm = async (name) => readFileSync(new URL(`../wasm/${name}.wasm`, import.meta.url));
+  const desk = createInvoiceDesk(S, { rpcUrl: RPC_URL, loadWasm });
+  const payin = createPayIn(S, desk, { gateway: c.gateway, loadWasm });
+  for (const r of await payin.check(e.payin.account, await desk.load(c.lockbox, e.payin.invoice))) {
+    if (r.pass === null) skip(r.title, r.detail);
+    else check(r.title, r.pass, r.detail);
+  }
+}
+
+console.log("\n5. How long this stays readable");
 const [until] = await liveUntil([ledgerKey.instance(c.lockbox)]);
 const now = (await server.getLatestLedger()).sequence;
 if (until) console.log(`        the lockbox lives until ledger ${until}, about ${Math.floor((until - now) / 17_280)} days from now.` +

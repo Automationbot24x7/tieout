@@ -20,6 +20,7 @@ export function lifetimeKeys(e) {
     ledgerKey.code(c.lockbox_code), ledgerKey.code(c.collector_code), ledgerKey.code(c.pooled_payer_code),
     ledgerKey.instance(c.lockbox), ledgerKey.instance(c.pooled_payer),
     ledgerKey.instance(c.token), ledgerKey.instance(c.other_token),
+    ...(c.gateway ? [ledgerKey.code(c.gateway_code), ledgerKey.instance(c.gateway)] : []),
     ...e.invoices.filter((i) => i.collector).map((i) => ledgerKey.instance(i.address)),
   ];
   const receipts = Number(e.snapshot.receipts);

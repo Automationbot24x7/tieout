@@ -21,6 +21,14 @@ const TOKEN_ERRORS = {
   13: "That wallet has no trustline for this token, so it holds none of it.",
 };
 
+/** What the gateway means by its error numbers, said for someone using a pay-in address. */
+const GATEWAY_SAYS = {
+  1: "That account already has a route, and a route cannot be changed.",
+  2: "That account has no route in the gateway, so nothing can be passed on from it.",
+  4: "Nothing has arrived at the pay-in address yet. A payment from an exchange can take a few minutes.",
+  5: "This pay-in address has run out. It can no longer pass money on.",
+};
+
 /**
  * A reason a person can act on, from whatever the network or a wallet said.
  * Error numbers mean different things in the token and in the lockbox, so
@@ -30,6 +38,7 @@ export function explain(err, calling = "lockbox") {
   const text = String(err?.message ?? err);
   const n = Number(/Error\(Contract, #(\d+)\)/.exec(text)?.[1]);
   if (n && calling === "token") return TOKEN_ERRORS[n] ?? `The token refused the transfer (error ${n}).`;
+  if (n && calling === "gateway") return GATEWAY_SAYS[n] ?? `The gateway refused with error ${n}.`;
   if (n) return ERRORS[n] ? `The lockbox refused: ${ERRORS[n]}.` : `The lockbox refused with error ${n}.`;
   if (/Account not found|status code 404/i.test(text)) return TOKEN_ERRORS[6];
   return text.split("\n").find((l) => l.trim())?.trim().slice(0, 220) ?? text;
@@ -74,7 +83,10 @@ export function createInvoiceDesk(S, { rpcUrl = RPC_URL, loadWasm } = {}) {
     // The SDK's own JSON form: "stellar_asset", or { wasm: "<sha256 hex>" }.
     const executable = JSON.parse(JSON.stringify(entry.val.value?.val?.instance?.executable ?? null));
     if (executable === "stellar_asset") return "built-in";
-    if (!/^[0-9a-f]{64}$/.test(executable?.wasm ?? "")) throw new Error(`cannot tell what code runs at ${contract}`);
+    // Anything else is not code of its own: since Protocol 30 a contract can
+    // point at an entry that another contract owns and can rewrite. Such a
+    // contract never counts as running any particular code.
+    if (!/^[0-9a-f]{64}$/.test(executable?.wasm ?? "")) return "code another contract can replace";
     return executable.wasm;
   }
 
@@ -110,10 +122,16 @@ export function createInvoiceDesk(S, { rpcUrl = RPC_URL, loadWasm } = {}) {
   /** Signs nothing: sends an already signed transaction and waits for its result. */
   async function submit(signedXdr) {
     const sent = await server.sendTransaction(S.TransactionBuilder.fromXDR(signedXdr, passphrase));
-    if (sent.status === "ERROR") throw new Error("The network turned the transaction away before including it.");
+    if (sent.status === "ERROR") {
+      const why = JSON.parse(JSON.stringify(sent.errorResult ?? null))?.result;
+      throw new Error(`The network turned the transaction away before including it${typeof why === "string" ? ` (${why})` : ""}.`);
+    }
     const res = await server.pollTransaction(sent.hash, { attempts: 90, sleepStrategy: () => 1000 });
     if (res.status !== "SUCCESS") throw new Error(`Transaction ${sent.hash} ended ${res.status}.`);
-    return { hash: sent.hash, value: res.returnValue ? S.scValToNative(res.returnValue) : undefined };
+    return {
+      hash: sent.hash, ledger: res.ledger, fee: BigInt(res.resultXdr?.feeCharged ?? 0),
+      value: res.returnValue ? S.scValToNative(res.returnValue) : undefined,
+    };
   }
 
   /** One contract call from `source`, simulated and ready for that account to sign. */
@@ -129,7 +147,11 @@ export function createInvoiceDesk(S, { rpcUrl = RPC_URL, loadWasm } = {}) {
 
   return {
     passphrase,
+    loadWasm,
+    server,
     view,
+    codeAt,
+    prepare,
 
     /** Everything on the invoice, read from the lockbox and the token. */
     async load(lockbox, number) {
@@ -153,7 +175,7 @@ export function createInvoiceDesk(S, { rpcUrl = RPC_URL, loadWasm } = {}) {
         amount: invoice.amount, paid: invoice.paid, due, waiting, outstanding, status,
         customer: invoice.customer, customerId: invoice.customer_id ?? null,
         seller: config.seller, treasury: config.treasury,
-        collectorHash: hex(config.collector_hash), collectorDeployed: deployed !== null,
+        collectorHash: hex(config.collector_hash), collectorDeployed: deployed !== null, deployedCode: deployed,
         // What a buyer sees: money on its way counts, though it is not booked until someone collects.
         state: status === "Cancelled" ? "Cancelled" : status === "Paid" ? "Paid"
           : outstanding === 0n ? "Paid, waiting to be collected" : waiting > 0n || invoice.paid > 0n ? "Part paid" : "Open",
@@ -178,8 +200,13 @@ export function createInvoiceDesk(S, { rpcUrl = RPC_URL, loadWasm } = {}) {
         const [expected, expectedCollector] = await Promise.all([sha256hex(lockboxFile), sha256hex(collectorFile)]);
         add("The lockbox runs the published code", running === expected,
           running === expected ? `sha256 ${running}` : `on chain ${running}, published ${expected}`);
-        add("It can only ever deploy the published collector at this address", inv.collectorHash === expectedCollector,
-          `sha256 ${inv.collectorHash}`);
+        // The lockbox's code is what it runs now. A contract can have run other
+        // code before, so what already sits at the address is looked at too.
+        const there = inv.deployedCode ?? null;
+        add("Only the published collector is, or can ever be, deployed at this address",
+          inv.collectorHash === expectedCollector && (there === null || there === expectedCollector),
+          there !== null && there !== expectedCollector ? `Something else already runs at this address: ${there}`
+            : `sha256 ${inv.collectorHash}; ${there === null ? "nothing is deployed there yet" : "that is what runs there now"}`);
       } else {
         add("The lockbox's code", null, `sha256 ${running}`, "read");
       }

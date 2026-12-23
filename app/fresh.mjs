@@ -4,11 +4,15 @@
 //
 //   npm run fresh
 import { mkdirSync, writeFileSync } from "node:fs";
-import { Asset, Keypair, Operation } from "@stellar/stellar-sdk";
+import { readFileSync } from "node:fs";
+import * as S from "@stellar/stellar-sdk";
+import { Asset, Contract, Keypair, Operation } from "@stellar/stellar-sdk";
 import {
   PASSPHRASE, RPC_URL, addr, bytes, call, deploy, eventsOf, explorerTx, i128, json, money, muxed,
-  optionU64, rejectedCall, send, server, u32, u64, units, upload, view,
+  extendLifetime, ledgerKey, lifetimeQuote, optionU64, rejected, rejectedCall, send, server, u32, u64, units, upload, view, walletOf,
 } from "./chain.mjs";
+import { createInvoiceDesk } from "../docs/invoice.js";
+import { createPayIn, GATEWAY_ERRORS } from "../docs/payin.js";
 import { invoiceAddress } from "./address.mjs";
 import { balances, journalCsv, journalFromEvents, journalHash } from "./journal.mjs";
 import { EVIDENCE, EVIDENCE_DIR } from "./evidence.mjs";
@@ -16,6 +20,7 @@ import { extendAll } from "./extend.mjs";
 import { buildPage, updateReadme } from "./page.mjs";
 
 const KEEP_DAYS = 90;
+let gateway = null;
 const steps = [];
 const refusals = [];
 const checks = [];
@@ -38,7 +43,10 @@ async function step(title, run, key = null) {
 
 /** Attempts something that must be refused and records how it was refused. */
 async function refused(title, expected, kp, contract, fn, ...args) {
-  const r = await rejectedCall(kp, contract, fn, ...args);
+  // Error numbers belong to a contract: the gateway's are not the lockbox's.
+  const r = contract === gateway
+    ? { by: "gateway", ...await rejected(kp, new Contract(contract).call(fn, ...args), GATEWAY_ERRORS) }
+    : await rejectedCall(kp, contract, fn, ...args);
   if (expected && r.error !== expected) throw new Error(`"${title}" should fail with ${expected}, got ${r.error}`);
   refusals.push({ section, title, call: fn, ...r });
   say(`  no       ${title}\n           refused: ${r.error} (${r.how})${r.hash ? `\n           ${explorerTx(r.hash)}` : ""}`);
@@ -57,7 +65,7 @@ const k = Object.fromEntries(names.map((n) => [n, Keypair.random()]));
 const pub = (n) => k[n].publicKey();
 
 say(`TieOut on testnet (${RPC_URL})`);
-chapter("Setting up: ten throwaway accounts, two test currencies, three contracts");
+chapter("Setting up: ten throwaway accounts, two test currencies, four contracts");
 await Promise.all(names.map((n) => server.requestAirdrop(pub(n))));
 
 // A test dollar whose issuer can claw back, like a regulated stablecoin, and
@@ -87,11 +95,26 @@ const lockboxDeploy = await deploy(k.seller, lockboxCode, [
 ]);
 const lockbox = lockboxDeploy.address;
 const pooled = (await deploy(k.poolOwner, pooledCode, [addr(pub("poolOwner"))])).address;
+const gatewayCode = await upload(k.stranger, "gateway");
+gateway = (await deploy(k.stranger, gatewayCode)).address;
+// A contract's code pays rent like everything else, and at the highest rate.
+// The gateway's is paid here, by whoever deploys it, so that the cost of
+// opening a route further down is the cost of the route and nothing else.
+const gatewayUpkeep = await extendLifetime(k.stranger,
+  [ledgerKey.code(gatewayCode.toString("hex")), ledgerKey.instance(gateway)], KEEP_DAYS * 17_280);
 await call(k.issuer, token, "mint", addr(pooled), i128(units(5000)));
 
 say(`  lockbox       ${lockbox}`);
 say(`  test dollar   ${token}`);
 say(`  pooled payer  ${pooled}`);
+say(`  gateway       ${gateway}`);
+// Code is stored once per hash, so a run after the first with this code
+// finds it already paid for. To have the price either way, ask the network
+// what thirty more days of the code alone would cost.
+const QUOTE_DAYS = 30;
+const gatewayRent = await lifetimeQuote(k.stranger.publicKey(), [ledgerKey.code(gatewayCode.toString("hex"))], (KEEP_DAYS + QUOTE_DAYS) * 17_280);
+say(`                its code and instance kept alive for ${KEEP_DAYS} days: ${money(gatewayUpkeep.fee)} XLM`);
+say(`                ${QUOTE_DAYS} more days of its code alone would cost ${money(gatewayRent)} XLM`);
 
 const read = (fn, ...args) => view(k.seller, lockbox, fn, ...args);
 const balanceOf = (who, of = token) => view(k.seller, of, "balance", addr(who));
@@ -172,6 +195,41 @@ await step("Buyer B sends the other 180 TUSD to the same address", () =>
 await step("Collected again through the collector already there", () => tx(k.stranger, "collect", u64(5)), "collect_again");
 check("invoice 5 is Paid after two transfers", await paid(5));
 
+// ---- route 3: an ordinary payment to an account locked to the invoice -----------
+
+chapter("Route 3: an ordinary payment, the kind an exchange sends, to an account locked to the invoice");
+// The modules the invoice page loads, run here with the seller's key as the wallet.
+const loadWasm = async (name) => readFileSync(new URL(`../wasm/${name}.wasm`, import.meta.url));
+const desk = createInvoiceDesk(S, { rpcUrl: RPC_URL, loadWasm });
+const payin = createPayIn(S, desk, { gateway, loadWasm });
+const address7 = await invoice(7, units(150), pub("buyerA"));
+const invoice7 = await desk.load(lockbox, 7);
+const made = await payin.create(walletOf(k.seller), invoice7);
+await step("Seller creates an ordinary account for invoice 7 and switches its key off, in one transaction",
+  async () => made.lock, "payin_lock");
+await step("The account's route to invoice 7's address is opened by the one transaction it authorised in advance",
+  async () => made.open, "payin_open");
+say(`           pay-in account ${made.account}`);
+const payinChecks = await payin.check(made.account, invoice7);
+check("everything a payer can check about that account holds: no signer, one route, published gateway code, clean history, time left",
+  payinChecks.length === 5 && payinChecks.every((c) => c.pass === true), made.account);
+await refused("A stranger opens the account's route a second time, to the stranger's own address", "RouteExists",
+  k.stranger, gateway, "open", addr(made.account), addr(token), addr(pub("stranger")), u32(made.expires));
+await refused("Anyone forwards before any money has arrived", "NothingToForward",
+  k.stranger, gateway, "forward", addr(made.account));
+const booksBefore7 = json((await read("status")).books);
+await step("Buyer A pays 150 TUSD with one classic payment to that account, as an exchange withdrawal would", () =>
+  send(k.buyerA, Operation.payment({ destination: made.account, asset, amount: "150" }), classic), "classic_payment");
+check("150 TUSD waits in the account; the lockbox's books have not moved",
+  (await payin.read(made.account, invoice7)).held === units(150) && json((await read("status")).books) === booksBefore7);
+await step("A stranger forwards: the gateway moves the 150 TUSD to invoice 7's address, the only place it can", () =>
+  call(k.stranger, gateway, "forward", addr(made.account)), "forward");
+check("the 150 TUSD is now at invoice 7's address", (await balanceOf(address7)) === units(150));
+await step("A stranger collects invoice 7", () => tx(k.stranger, "collect", u64(7)), "collect_payin");
+check("invoice 7 is Paid by a payment that called no contract", await paid(7));
+const after7 = await payin.read(made.account, invoice7);
+check("the account is empty again, and still nothing can sign for it", after7.held === 0n && after7.locked);
+
 // ---- a pooled payer, an overpayment and a refund to the right sub-account --------
 
 chapter("A pooled payer overpays, and the refund finds its customer");
@@ -226,8 +284,8 @@ await step("Someone sends one ten-millionth of a dollar to the lockbox to distur
 // ---- money out -------------------------------------------------------------------
 
 chapter("Applied cash goes to the treasury, and only there");
-await step("Anyone sweeps: 2050 TUSD of applied cash moves to the treasury", () => tx(k.stranger, "sweep"), "sweep");
-check("the treasury holds exactly what was swept", (await balanceOf(pub("treasury"))) === units(2050));
+await step("Anyone sweeps: 2200 TUSD of applied cash moves to the treasury", () => tx(k.stranger, "sweep"), "sweep");
+check("the treasury holds exactly what was swept", (await balanceOf(pub("treasury"))) === units(2200));
 check("the dust is parked, not swept", (await read("status")).books.parked === 1n);
 
 // ---- the issuer claws money back -------------------------------------------------
@@ -280,6 +338,12 @@ const record = JSON.parse(json({
     lockbox, token, other_token: euroToken, pooled_payer: pooled,
     lockbox_code: lockboxCode.toString("hex"), collector_code: collectorCode.toString("hex"),
     pooled_payer_code: pooledCode.toString("hex"),
+    gateway, gateway_code: gatewayCode.toString("hex"),
+  },
+  payin: { invoice: 7, account: made.account, expires: made.expires, days: 90 },
+  gateway_upkeep: {
+    days: KEEP_DAYS, tx: gatewayUpkeep.hash, fee_stroops: gatewayUpkeep.fee,
+    code_quote: { days: QUOTE_DAYS, fee_stroops: gatewayRent },
   },
   accounts: Object.fromEntries(names.map((n) => [n, pub(n)])),
   deployed_at_ledger: lockboxDeploy.ledger,
