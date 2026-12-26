@@ -16,9 +16,14 @@
     "page": "node app/page.mjs",
     "build": "stellar contract build && node app/build.mjs",
     "test:contracts": "cargo test",
+    "mutants": "node app/mutants.mjs",
     "serve": "node app/serve.mjs",
     "playground": "node app/playground.mjs",
-    "invoice": "node app/invoice.mjs"
+    "seller": "node app/seller.mjs",
+    "attacks": "node app/attacks.mjs",
+    "collect": "node app/collect.mjs",
+    "invoice": "node app/invoice.mjs",
+    "mainnet": "node app/mainnet.mjs"
   },
   "dependencies": {
     "@stellar/stellar-sdk": "^17.5.0"

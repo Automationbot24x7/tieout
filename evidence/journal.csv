@@ -1,32 +1,42 @@
-entry,kind,reference,account,debit,credit
-1,pay-link receipt,1,Cash in lockbox,100.0000000,
-1,pay-link receipt,1,Accounts receivable,,100.0000000
-2,invoice-address receipt,2,Cash in lockbox,500.0000000,
-2,invoice-address receipt,2,Accounts receivable,,500.0000000
-3,invoice-address receipt,5,Cash in lockbox,120.0000000,
-3,invoice-address receipt,5,Accounts receivable,,120.0000000
-4,invoice-address receipt,5,Cash in lockbox,180.0000000,
-4,invoice-address receipt,5,Accounts receivable,,180.0000000
-5,invoice-address receipt,7,Cash in lockbox,150.0000000,
-5,invoice-address receipt,7,Accounts receivable,,150.0000000
-6,pay-link receipt,3,Cash in lockbox,950.0000000,
-6,pay-link receipt,3,Accounts receivable,,900.0000000
-6,pay-link receipt,3,Customer credits,,50.0000000
-7,refund,6,Customer credits,50.0000000,
-7,refund,6,Cash in lockbox,,50.0000000
-8,parked,0,Cash in lockbox,250.0000000,
-8,parked,0,Unapplied cash,,250.0000000
-9,released receipt,4,Unapplied cash,250.0000000,
-9,released receipt,4,Accounts receivable,,250.0000000
-10,parked,0,Cash in lockbox,0.0000001,
-10,parked,0,Unapplied cash,,0.0000001
-11,sweep,0,Treasury,2200.0000000,
-11,sweep,0,Cash in lockbox,,2200.0000000
-12,pay-link receipt,1,Cash in lockbox,10.0000000,
-12,pay-link receipt,1,Customer credits,,10.0000000
-13,clawback booked,0,Clawed back by issuer,4.0000000,
-13,clawback booked,0,Cash in lockbox,,4.0000000
-14,clawback covered,0,Cash in lockbox,4.0000000,
-14,clawback covered,0,Clawed back by issuer,,4.0000000
-15,refund,8,Customer credits,10.0000000,
-15,refund,8,Cash in lockbox,,10.0000000
+entry,time (UTC),kind,reference,account,debit,credit,transaction
+1,2026-12-23 18:58:13,pay-link receipt,1,Cash in lockbox,100.0000000,,281df7001f7c8059902922c4b260fd9e302637d305196bdc06e3349d1727854b
+1,2026-12-23 18:58:13,pay-link receipt,1,Accounts receivable,,100.0000000,281df7001f7c8059902922c4b260fd9e302637d305196bdc06e3349d1727854b
+2,2026-12-23 18:58:28,invoice-address receipt,2,Cash in lockbox,500.0000000,,df29258301dc876775411042230d8bec03ecc4dd2f0a6cdb0258fdd584f07313
+2,2026-12-23 18:58:28,invoice-address receipt,2,Accounts receivable,,500.0000000,df29258301dc876775411042230d8bec03ecc4dd2f0a6cdb0258fdd584f07313
+3,2026-12-23 18:59:38,invoice-address receipt,5,Cash in lockbox,120.0000000,,8309fe0014b0393ad272506c8faa0027c623344ad28764bef54b8c0319e2c1bd
+3,2026-12-23 18:59:38,invoice-address receipt,5,Accounts receivable,,120.0000000,8309fe0014b0393ad272506c8faa0027c623344ad28764bef54b8c0319e2c1bd
+4,2026-12-23 18:59:48,invoice-address receipt,5,Cash in lockbox,180.0000000,,f7cc2d15d83fe3a91b8d05e5e3a96be2049ea25924c9166e45dad54bb5d94033
+4,2026-12-23 18:59:48,invoice-address receipt,5,Accounts receivable,,180.0000000,f7cc2d15d83fe3a91b8d05e5e3a96be2049ea25924c9166e45dad54bb5d94033
+5,2026-12-23 19:00:08,credit note,5,Cash in lockbox,60.0000000,,c9c6bdbdc3c939b9d355b1a505767dfa73812f3970623806bdaf6be040691826
+5,2026-12-23 19:00:08,credit note,5,Seller's wallet,,60.0000000,c9c6bdbdc3c939b9d355b1a505767dfa73812f3970623806bdaf6be040691826
+5,2026-12-23 19:00:08,credit note,5,Accounts receivable,60.0000000,,c9c6bdbdc3c939b9d355b1a505767dfa73812f3970623806bdaf6be040691826
+5,2026-12-23 19:00:08,credit note,5,Customer credits,,60.0000000,c9c6bdbdc3c939b9d355b1a505767dfa73812f3970623806bdaf6be040691826
+6,2026-12-23 19:00:18,refund,5,Customer credits,60.0000000,,5859aebd63900f91b03491d8c0bf647a21ea4097fbd375d5567697e3f125b527
+6,2026-12-23 19:00:18,refund,5,Cash in lockbox,,60.0000000,5859aebd63900f91b03491d8c0bf647a21ea4097fbd375d5567697e3f125b527
+7,2026-12-23 19:00:33,invoice-address receipt,8,Cash in lockbox,75.0000000,,194db89bb9eddc338971df1831fb3f8934a19eb25a209b8a61a03a2ab25bd493
+7,2026-12-23 19:00:33,invoice-address receipt,8,Accounts receivable,,75.0000000,194db89bb9eddc338971df1831fb3f8934a19eb25a209b8a61a03a2ab25bd493
+8,2026-12-23 19:01:48,invoice-address receipt,7,Cash in lockbox,150.0000000,,0714f764490d038f1977706dd290472e3dd8070c69c0371d1ff8ec14febda085
+8,2026-12-23 19:01:48,invoice-address receipt,7,Accounts receivable,,150.0000000,0714f764490d038f1977706dd290472e3dd8070c69c0371d1ff8ec14febda085
+9,2026-12-23 19:02:13,pay-link receipt,3,Cash in lockbox,950.0000000,,789669276fe86ae456d89050c2969822844c62a4c7af2a4d0a92562c4d934b3c
+9,2026-12-23 19:02:13,pay-link receipt,3,Accounts receivable,,900.0000000,789669276fe86ae456d89050c2969822844c62a4c7af2a4d0a92562c4d934b3c
+9,2026-12-23 19:02:13,pay-link receipt,3,Customer credits,,50.0000000,789669276fe86ae456d89050c2969822844c62a4c7af2a4d0a92562c4d934b3c
+10,2026-12-23 19:02:28,refund,8,Customer credits,50.0000000,,78dcebc7da2d661b90cebeeb570580ebab9b6e0a2d9a1bc13c34b0d48021323f
+10,2026-12-23 19:02:28,refund,8,Cash in lockbox,,50.0000000,78dcebc7da2d661b90cebeeb570580ebab9b6e0a2d9a1bc13c34b0d48021323f
+11,2026-12-23 19:02:58,parked,0,Cash in lockbox,250.0000000,,583e9c43f51599cd8d82c21bcad3a94bf2cf6e6236a05ee44058e44721dfb5f6
+11,2026-12-23 19:02:58,parked,0,Unapplied cash,,250.0000000,583e9c43f51599cd8d82c21bcad3a94bf2cf6e6236a05ee44058e44721dfb5f6
+12,2026-12-23 19:03:13,released receipt,4,Unapplied cash,250.0000000,,49fdcd1507013300b04ec0f6f03de6d09554d0d5d0ad15cfb5dcbcb21610e081
+12,2026-12-23 19:03:13,released receipt,4,Accounts receivable,,250.0000000,49fdcd1507013300b04ec0f6f03de6d09554d0d5d0ad15cfb5dcbcb21610e081
+13,2026-12-23 19:03:33,parked,0,Cash in lockbox,0.0000001,,9dc7e7a138fb6515d0324598d293c1718c559163b6f7b8418ba25846ffe88890
+13,2026-12-23 19:03:33,parked,0,Unapplied cash,,0.0000001,9dc7e7a138fb6515d0324598d293c1718c559163b6f7b8418ba25846ffe88890
+14,2026-12-23 19:03:33,sweep,0,Treasury,2275.0000000,,9dc7e7a138fb6515d0324598d293c1718c559163b6f7b8418ba25846ffe88890
+14,2026-12-23 19:03:33,sweep,0,Cash in lockbox,,2275.0000000,9dc7e7a138fb6515d0324598d293c1718c559163b6f7b8418ba25846ffe88890
+15,2026-12-23 19:03:43,pay-link receipt,1,Cash in lockbox,10.0000000,,88a6841bbbc7d517bc3fb41547689280711d7f24802538a48e937490ffafd192
+15,2026-12-23 19:03:43,pay-link receipt,1,Customer credits,,10.0000000,88a6841bbbc7d517bc3fb41547689280711d7f24802538a48e937490ffafd192
+16,2026-12-23 19:04:08,clawback booked,0,Clawed back by issuer,4.0000000,,b15b4443ddbbeeb8c5cb9a1232f473c526bd277d11313175ee0d7cc138a7b944
+16,2026-12-23 19:04:08,clawback booked,0,Cash in lockbox,,4.0000000,b15b4443ddbbeeb8c5cb9a1232f473c526bd277d11313175ee0d7cc138a7b944
+17,2026-12-23 19:04:08,clawback covered,0,Cash in lockbox,4.0000000,,b15b4443ddbbeeb8c5cb9a1232f473c526bd277d11313175ee0d7cc138a7b944
+17,2026-12-23 19:04:08,clawback covered,0,Clawed back by issuer,,4.0000000,b15b4443ddbbeeb8c5cb9a1232f473c526bd277d11313175ee0d7cc138a7b944
+18,2026-12-23 19:04:18,refund,10,Customer credits,10.0000000,,826b60a2910ca041dc5fed11dfc47196cb44c8e32dacf259eb9bb35b4f1852ba
+18,2026-12-23 19:04:18,refund,10,Cash in lockbox,,10.0000000,826b60a2910ca041dc5fed11dfc47196cb44c8e32dacf259eb9bb35b4f1852ba
+19,2026-12-23 19:04:33,parked,0,Cash in lockbox,0.0000001,,e4ef5729d6581f36fef70361ae9e999b3763c73e7bf4f2b8bcf3ebeebf91d6ed
+19,2026-12-23 19:04:33,parked,0,Unapplied cash,,0.0000001,e4ef5729d6581f36fef70361ae9e999b3763c73e7bf4f2b8bcf3ebeebf91d6ed

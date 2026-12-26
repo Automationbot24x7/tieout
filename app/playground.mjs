@@ -1,17 +1,18 @@
 // Runs the page's playground (docs/playground.js) from Node against testnet,
-// with assertions. About a minute, no keys needed: every account is new.
+// with assertions, then pays two invoices the ways their own page offers.
+// About three minutes, no keys needed: every account is new.
 //
 //   npm run playground
 //   npm run playground -- --batch    also: ten invoices collected in one transaction
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import * as S from "@stellar/stellar-sdk";
-import { createPlayground, fromUnits, toUnits } from "../docs/playground.js";
-import { createInvoiceDesk } from "../docs/invoice.js";
+import { fromUnits, toUnits } from "../docs/base.js";
+import { createPlayground } from "../docs/playground.js";
+import { cleared } from "../docs/invoice.js";
 import { createPayIn } from "../docs/payin.js";
 import { invoiceAddress } from "./address.mjs";
 import { loadEvidence } from "./evidence.mjs";
-import { addr, call, deploy, explorerContract, explorerTx, i128, send, u32, upload as uploadCode } from "./chain.mjs";
+import { RPC_URL, explorerContract, explorerTx, funded, gatewayOnNetwork, invoiceDesk, loadWasm } from "./chain.mjs";
 
 const { contracts } = loadEvidence();
 const upload = process.argv.includes("--upload");
@@ -20,9 +21,9 @@ const say = (mark, text, link) => console.log(`  ${mark.padEnd(7)} ${text}${link
 
 const p = createPlayground(S, {
   code: { lockbox: contracts.lockbox_code, collector: contracts.collector_code },
-  loadWasm: async (name) => readFileSync(new URL(`../docs/wasm/${name}.wasm`, import.meta.url)),
+  loadWasm,
   forceUpload: upload,
-  rpcUrl: process.env.TIEOUT_RPC,
+  rpcUrl: RPC_URL,
   onEvent: (e) => {
     if (e.type === "done") say("ok", e.what, e.hash && explorerTx(e.hash));
     if (e.type === "refused") say("no", `${e.what}: ${e.error}`);
@@ -33,8 +34,10 @@ const same = (title, actual, expected) => {
   say("same", title);
 };
 
+const desk = invoiceDesk();
+
 console.log("TieOut playground: a lockbox of your own on testnet, holding test XLM\n");
-const { lockbox } = await p.start();
+const { lockbox, hash: made } = await p.start();
 say("", `lockbox ${lockbox}`, explorerContract(lockbox));
 
 // An invoice for 25, paid with 30: 25 applied, 5 credit.
@@ -74,16 +77,13 @@ same("the lockbox holds only the parked 3 XLM, and its books equal its balance",
 // the invoice, then pays it from a wallet the lockbox has never heard of.
 console.log("\nAn invoice paid from its own page, by a wallet with no role\n");
 {
-  const desk = createInvoiceDesk(S, {
-    rpcUrl: process.env.TIEOUT_RPC,
-    loadWasm: async (name) => readFileSync(new URL(`../docs/wasm/${name}.wasm`, import.meta.url)),
-  });
   const issued = await p.invoice(toUnits("40"));
   let seen = await desk.load(lockbox, issued.number);
   same("the page reads the invoice as Open, 40 XLM due", `${seen.state} ${fromUnits(seen.due)} ${seen.token.symbol}`, "Open 40 XLM");
-  const checks = await desk.check(seen);
-  const made = checks.filter((c) => c.pass !== null);
-  same(`all ${made.length} of the page's checks pass: address, lockbox code, collector code, token`, made.length === 4 && made.every((c) => c.pass === true), true);
+  const checks = await desk.check(seen, { made });
+  const compared = checks.filter((c) => !["read", "you"].includes(c.mark));
+  same(`all ${compared.length} of the page's checks pass: address, lockbox code now and since its creation, collector code, token`,
+    compared.length === 5 && compared.every((c) => c.pass === true) && cleared(checks), true);
 
   const wallet = await desk.throwaway();
   const part = await desk.submit(await wallet.sign(await desk.payment(wallet.address, seen, toUnits("15"))));
@@ -111,16 +111,8 @@ console.log("\nAn invoice paid from its own page, by a wallet with no role\n");
 // that cannot name a contract address. docs/pay.html offers this as well.
 console.log("\nAn invoice paid by an ordinary payment, the kind an exchange sends\n");
 {
-  const loadWasm = async (name) => readFileSync(new URL(`../wasm/${name}.wasm`, import.meta.url));
-  const desk = createInvoiceDesk(S, { rpcUrl: process.env.TIEOUT_RPC, loadWasm });
-  // The recorded gateway if it is still on testnet, otherwise a new one.
-  let gateway = contracts.gateway;
-  if (upload || !gateway || (await desk.codeAt(gateway).catch(() => null)) !== contracts.gateway_code) {
-    const deployer = S.Keypair.random();
-    await desk.fund(deployer.publicKey());
-    gateway = (await deploy(deployer, await uploadCode(deployer, "gateway"))).address;
-    say("ok", `a new gateway is deployed: ${gateway}`);
-  }
+  const gateway = await gatewayOnNetwork((await funded(1))[0], contracts);
+  if (gateway !== contracts.gateway) say("ok", `a new gateway is deployed: ${gateway}`);
   const payin = createPayIn(S, desk, { gateway, loadWasm });
 
   const issued = await p.invoice(toUnits("60"));
@@ -155,71 +147,6 @@ console.log("\nAn invoice paid by an ordinary payment, the kind an exchange send
     `${seen.state} ${fromUnits(seen.paid)} ${fromUnits(account.held)} ${account.locked}`, "Paid 60 0 true");
   s = await p.state();
   same("the books still equal the balance", s.tiesOut, true);
-
-  // The check that needs history is there for this case: an account that
-  // looks exactly like a pay-in account now, but approved a second spender
-  // before it was locked.
-  console.log("\nA look-alike that was rigged before it was locked\n");
-  const target = await p.invoice(toUnits("10"));
-  const wanted = await desk.load(lockbox, target.number);
-  const [rigged, thief] = [S.Keypair.random(), S.Keypair.random()];
-  await Promise.all([desk.fund(rigged.publicKey()), desk.fund(thief.publicKey())]);
-  const expires = (await desk.server.getLatestLedger()).sequence + 100_000;
-  await call(rigged, p.token, "approve", addr(rigged.publicKey()), addr(thief.publicKey()), i128(toUnits("1000000")), u32(expires));
-  await call(rigged, gateway, "open", addr(rigged.publicKey()), addr(p.token), addr(wanted.address), u32(expires));
-  await send(rigged, S.Operation.setOptions({ masterWeight: 0 }), { classic: true });
-  say("ok", "an account approves a second spender, opens a route to the invoice, and only then switches its key off");
-  const look = await payin.read(rigged.publicKey(), wanted);
-  same("read from the ledger it is the same as a real one: no signer, and a route to the invoice",
-    `${look.locked} ${look.route.to === wanted.address}`, "true true");
-  checks = await payin.check(rigged.publicKey(), wanted, look);
-  same("one check fails, the one that reads its history, so the page never shows it as a pay-in address",
-    checks.filter((c) => c.pass !== true).map((c) => c.title.slice(0, 13)).join(), "It was locked");
-  const before = await desk.wallet(thief.publicKey(), wanted);
-  await desk.submit(await exchange.sign(await payin.ordinaryPayment(exchange.address, rigged.publicKey(), wanted, toUnits("10"))));
-  await call(thief, p.token, "transfer_from", addr(thief.publicKey()), addr(rigged.publicKey()), addr(thief.publicKey()), i128(toUnits("10")));
-  const after = await desk.wallet(thief.publicKey(), wanted);
-  same("and this is what the check prevents: money sent to it was taken by the second spender (10 XLM, less its fee)",
-    after.balance - before.balance > toUnits("9"), true);
-
-  // The other way to rig one, found by the fifth review. "The gateway runs
-  // the published code" is true of today. contracts/lookalike answers `open`
-  // as the gateway does, approves a thief in the same call, and afterwards
-  // replaces its own code with the gateway's. The account is then locked by
-  // the transaction that created it, its route and its gateway's code are
-  // all in order, and a thief holds an approval. What gives it away is what
-  // the account's one transaction authorised.
-  console.log("\nA look-alike gateway that swapped its code for the published one\n");
-  const victim = await desk.load(lockbox, (await p.invoice(toUnits("10"))).number);
-  const [crook, pocket] = [S.Keypair.random(), S.Keypair.random()];
-  await Promise.all([desk.fund(crook.publicKey()), desk.fund(pocket.publicKey())]);
-  const fake = (await deploy(crook, await uploadCode(crook, "lookalike"))).address;
-  await call(crook, fake, "rig", addr(pocket.publicKey()));
-  const viaFake = createPayIn(S, desk, { gateway: fake, loadWasm });
-  const crookWallet = { address: crook.publicKey(), sign: async (xdr) => { const t = S.TransactionBuilder.fromXDR(xdr, desk.passphrase); t.sign(crook); return t.toXDR(); } };
-  // The page's own code will not make this account: it checks what it is about to send.
-  const turnedAway = await viaFake.plan(crook.publicKey(), victim).then(() => "sent", (err) => String(err.message));
-  same("asked to make a pay-in account through it, the page's code refuses before sending anything",
-    /not the one a payer would accept/.test(turnedAway), true);
-  // So the crook builds it without that check.
-  const forged = await viaFake.draft(crook.publicKey(), victim);
-  await desk.submit(await crookWallet.sign(forged.lock));
-  const openTx = S.TransactionBuilder.fromXDR(forged.open, desk.passphrase);
-  await desk.submit(await crookWallet.sign(S.TransactionBuilder.buildFeeBumpTransaction(crook.publicKey(), "1000", openTx, desk.passphrase).toXDR()));
-  await call(crook, fake, "turn_into", S.nativeToScVal(Buffer.from(await desk.codeAt(gateway), "hex"), { type: "bytes" }));
-  say("ok", "a look-alike opens an account's route, approves a thief in the same call, then replaces its own code with the gateway's");
-  const seenFake = await viaFake.read(forged.account, victim);
-  checks = await viaFake.check(forged.account, victim, seenFake);
-  same("its address now runs the published gateway, and the account is locked with a route to the invoice",
-    `${await desk.codeAt(fake) === await desk.codeAt(gateway)} ${seenFake.locked} ${seenFake.route.to === victim.address}`, "true true true");
-  same("one check fails, the one that reads what the account's one transaction authorised",
-    checks.filter((c) => c.pass !== true).map((c) => c.title.slice(0, 13)).join(), "It was locked");
-  const pocketBefore = await desk.wallet(pocket.publicKey(), victim);
-  await desk.submit(await exchange.sign(await viaFake.ordinaryPayment(exchange.address, forged.account, victim, toUnits("10"))));
-  await call(pocket, p.token, "transfer_from", addr(pocket.publicKey()), addr(forged.account), addr(pocket.publicKey()), i128(toUnits("10")));
-  const pocketAfter = await desk.wallet(pocket.publicKey(), victim);
-  same("and without that check the money would be gone: the thief took what was sent to it (10 XLM, less its fee)",
-    pocketAfter.balance - pocketBefore.balance > toUnits("9"), true);
 }
 
 if (batch) {
@@ -236,7 +163,7 @@ if (batch) {
   same("one transaction collected all ten", fromUnits(many.collected), "10");
   s = await p.state();
   same("all ten are Paid, each with a collector at its address",
-    s.invoices.slice(5).every((i) => i.status === "Paid" && i.deployed), true);
+    s.invoices.slice(3).every((i) => i.status === "Paid" && i.deployed), true);
   same("the books still equal the balance", s.tiesOut, true);
 }
 

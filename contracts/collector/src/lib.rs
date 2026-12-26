@@ -35,3 +35,6 @@ impl Collector {
         balance
     }
 }
+
+#[cfg(test)]
+mod test;

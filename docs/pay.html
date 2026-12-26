@@ -5,130 +5,26 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Invoice · TieOut</title>
 <meta name="description" content="One TieOut invoice on Stellar testnet: checked in your browser, payable from your own wallet.">
-<style>
-  :root {
-    --paper: #f5f1e6; --card: #fffdf7; --ink: #1d1b16; --soft: #6a6457; --line: #d9d2c0; --rule: #1d1b16;
-    --accent: #0a6a4e; --accent-ink: #ffffff; --accent-bg: #dff0e8;
-    --bad: #a3341f; --bad-bg: #f7e6e1; --warn: #8a5a00; --warn-bg: #f5ecd3; --link: #0a5a8a;
-    --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
-    --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-    --mono: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, "Liberation Mono", monospace;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --paper: #12130f; --card: #1a1b16; --ink: #ece9da; --soft: #a19c8c; --line: #34352c; --rule: #ece9da;
-      --accent: #5fd0a2; --accent-ink: #0d1f18; --accent-bg: #17332a;
-      --bad: #f0907c; --bad-bg: #3a201b; --warn: #e2b55a; --warn-bg: #362c14; --link: #8ec7ef;
-    }
-  }
-  * { box-sizing: border-box; }
-  body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.55 var(--sans); }
-  main { max-width: 1040px; margin: 0 auto; padding: 0 22px 70px; }
-  a { color: var(--link); text-decoration: none; }
-  a:hover { text-decoration: underline; }
-  p { margin: 6px 0 12px; }
-  .mono { font-family: var(--mono); font-size: 13px; overflow-wrap: anywhere; }
-  .soft { color: var(--soft); }
-  [hidden] { display: none !important; }
-
-  .mast { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding: 22px 0 12px; border-bottom: 3px double var(--rule); }
-  .brand { font: 700 22px/1 var(--serif); letter-spacing: -0.01em; color: var(--ink); }
-  .brand i { font-style: normal; color: var(--accent); }
-  .mast nav { display: flex; gap: 18px; font-size: 14px; }
-  .mast nav a { color: var(--soft); }
-
-  button, .button { font: 600 15px/1 var(--sans); padding: 12px 18px; border-radius: 8px; border: 1px solid var(--ink); background: var(--ink); color: var(--paper); cursor: pointer; }
-  button:hover:not(:disabled) { filter: brightness(1.15); }
-  button:disabled { opacity: 0.55; cursor: default; }
-  button.go { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
-  button.quiet { background: transparent; color: var(--ink); border-color: var(--line); }
-  button.small { padding: 6px 10px; font-size: 13px; font-weight: 500; }
-  button:focus-visible, a:focus-visible, input:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
-
-  .grid { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 22px; margin-top: 28px; align-items: start; }
-  @media (max-width: 860px) { .grid { grid-template-columns: 1fr; } }
-  .sheet, .panel { background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
-
-  /* the invoice itself, laid out like the paper one */
-  .sheet { padding: 26px 28px 22px; }
-  .sheet-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 14px; }
-  .eyebrow { font-size: 12px; letter-spacing: 0.09em; text-transform: uppercase; color: var(--soft); margin: 0; }
-  .sheet h1 { font: 700 34px/1.1 var(--serif); letter-spacing: -0.02em; margin: 4px 0 0; }
-  .stamp { font: 700 12px/1 var(--sans); letter-spacing: 0.08em; text-transform: uppercase; padding: 7px 10px; border-radius: 6px; border: 2px solid currentColor; white-space: nowrap; transform: rotate(-2deg); }
-  .stamp.open { color: var(--warn); background: var(--warn-bg); }
-  .stamp.paid { color: var(--accent); background: var(--accent-bg); }
-  .stamp.off { color: var(--bad); background: var(--bad-bg); }
-  .due { margin: 22px 0 4px; display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
-  .due b { font: 700 46px/1 var(--mono); letter-spacing: -0.03em; }
-  .due span { font-size: 18px; color: var(--soft); }
-  .note { font-style: italic; }
-  dl.terms { display: grid; grid-template-columns: auto 1fr; gap: 6px 18px; margin: 18px 0 0; padding-top: 14px; border-top: 1px solid var(--line); font-size: 14px; }
-  dl.terms dt { color: var(--soft); white-space: nowrap; }
-  dl.terms dd { margin: 0; text-align: right; font-family: var(--mono); font-size: 13px; overflow-wrap: anywhere; }
-  .payto { display: grid; grid-template-columns: auto 1fr; gap: 16px; margin-top: 18px; padding-top: 16px; border-top: 3px double var(--rule); align-items: center; }
-  @media (max-width: 480px) { .payto { grid-template-columns: 1fr; } }
-  .qr { width: 132px; height: 132px; background: #fff; border-radius: 8px; padding: 8px; border: 1px solid var(--line); }
-  .qr svg { display: block; width: 100%; height: 100%; }
-  .payto .addr { font: 600 14px/1.5 var(--mono); overflow-wrap: anywhere; margin: 2px 0 8px; }
-  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-
-  ul.checks { list-style: none; padding: 0; margin: 10px 0 0; }
-  ul.checks li { padding: 8px 0; border-top: 1px solid var(--line); display: grid; grid-template-columns: 54px 1fr; gap: 8px; align-items: baseline; font-size: 14px; }
-  ul.checks small { color: var(--soft); display: block; overflow-wrap: anywhere; }
-  .tag { font: 700 11px/1 var(--sans); letter-spacing: 0.06em; text-transform: uppercase; padding: 4px 6px; border-radius: 4px; text-align: center; }
-  .tag.ok { background: var(--accent-bg); color: var(--accent); }
-  .tag.no { background: var(--bad-bg); color: var(--bad); }
-  .tag.wait { background: var(--warn-bg); color: var(--warn); }
-  h2 { font: 700 20px/1.2 var(--serif); margin: 0 0 4px; }
-  .checked { margin-top: 22px; }
-
-  .panel { padding: 22px; }
-  .panel + .panel { margin-top: 16px; }
-  .wallet { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin: 12px 0; font-size: 14px; background: var(--paper); }
-  .wallet b { display: block; }
-  .amount { display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); padding: 0 12px 0 0; }
-  .amount:focus-within { outline: 3px solid var(--accent); outline-offset: 2px; }
-  .amount input { width: 120px; font: 600 16px/1 var(--mono); padding: 11px 8px 11px 12px; border: 0; background: transparent; color: var(--ink); text-align: right; outline: none; }
-  .amount span { font-size: 13px; color: var(--soft); }
-  .busy { display: flex; align-items: center; gap: 10px; margin-top: 14px; font-size: 14px; color: var(--soft); }
-  .spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--accent); animation: spin 0.8s linear infinite; flex: none; }
-  @keyframes spin { to { transform: rotate(360deg); } }
-  @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
-  .oops { margin-top: 12px; padding: 10px 12px; border-radius: 8px; background: var(--bad-bg); color: var(--bad); font-size: 14px; }
-  .heads-up { margin-top: 12px; padding: 10px 12px; border-radius: 8px; background: var(--warn-bg); color: var(--warn); font-size: 14px; }
-  ol.log { list-style: none; margin: 16px 0 0; padding: 0; border-top: 1px solid var(--line); }
-  ol.log li { padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 14px; display: flex; justify-content: space-between; gap: 10px; }
-  ol.log:empty { display: none; }
-  .find label { display: block; font-size: 13px; color: var(--soft); margin: 10px 0 4px; }
-  .find input { width: 100%; font: 14px/1 var(--mono); padding: 11px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); color: var(--ink); }
-  footer { margin-top: 44px; color: var(--soft); font-size: 14px; border-top: 3px double var(--rule); padding-top: 16px; }
-
-  @media print {
-    :root { --paper: #fff; --card: #fff; --ink: #000; --soft: #444; --line: #bbb; --rule: #000; --accent: #0a6a4e; --accent-bg: #fff; --warn: #6b4500; --warn-bg: #fff; --bad: #a3341f; --bad-bg: #fff; --link: #000; }
-    .mast nav, .pay-side, .no-print, footer { display: none !important; }
-    .grid { grid-template-columns: 1fr; }
-    .sheet { border: 0; padding: 0; }
-  }
-</style>
+<link rel="stylesheet" href="./app.css">
 </head>
 <body>
 <main>
   <header class="mast">
     <a class="brand" href="./">Tie<i>Out</i></a>
     <nav>
-      <a href="./#try">Make your own</a>
+      <a href="./desk.html">Seller's desk</a>
       <a href="./#limits">Limits</a>
     </nav>
   </header>
 
   <div id="finder" class="panel find" style="max-width: 640px; margin-top: 28px" hidden>
     <h2>Open an invoice</h2>
-    <p class="soft">Every TieOut invoice lives on a lockbox contract. Give the lockbox and the invoice number, or <a href="./#try">make an invoice of your own</a> in the playground.</p>
+    <p class="soft">Every TieOut invoice lives on a lockbox contract. Give the lockbox and the invoice number, or open a lockbox of your own at the <a href="./desk.html">seller's desk</a>.</p>
     <form id="find-form">
       <label for="f-lockbox">Lockbox address (starts with C)</label>
       <input id="f-lockbox" name="lockbox" required pattern="C[A-Z2-7]{55}" autocomplete="off" spellcheck="false">
       <label for="f-invoice">Invoice number</label>
-      <input id="f-invoice" name="invoice" required pattern="[0-9]{1,19}" inputmode="numeric" value="1">
+      <input id="f-invoice" name="invoice" required pattern="[0-9]{1,20}" inputmode="numeric" value="1">
       <div class="row" style="margin-top: 14px"><button class="go">Open it</button></div>
     </form>
   </div>
@@ -153,8 +49,8 @@
         <div class="payto">
           <div class="qr" id="qr" role="img" aria-label="QR code of the address to pay"></div>
           <div>
-            <p class="eyebrow" id="payto-label">Pay to this address, with a plain transfer</p>
-            <p class="addr" id="address"></p>
+            <p class="eyebrow" id="payto-label">This invoice's own address</p>
+            <p id="address"></p>
             <div class="row no-print" id="address-tools">
               <button class="quiet small" id="copy">Copy address</button>
               <button class="quiet small" id="share">Copy link to this invoice</button>
@@ -167,7 +63,7 @@
 
       <div class="checked">
         <h2>Checked in your browser, not taken on trust</h2>
-        <p class="soft" style="font-size: 14px">This page reads the invoice from the lockbox named in its link, works the address out again from those terms, and compares the code on chain with the published files. It will not help you pay if a comparison fails.</p>
+        <p class="soft" style="font-size: 14px">This page reads the invoice from the lockbox named in its link, works the address out again from those terms, and compares the code on chain with the published files. The address is shown only once every comparison has been made and has passed.</p>
         <ul class="checks" id="checks"><li><span class="tag wait">…</span><span>Checking</span></li></ul>
       </div>
     </div>
@@ -175,6 +71,12 @@
     <aside class="pay-side">
       <div class="panel" id="pay"></div>
       <div class="panel" id="payin" hidden></div>
+      <details class="panel" id="wrong" hidden>
+        <summary>Sent the wrong currency?</summary>
+        <p class="soft" style="font-size: 14px" id="w-line"></p>
+        <div class="row"><input id="w-asset" placeholder="XLM or CODE:ISSUER" aria-label="The currency you sent" autocomplete="off" spellcheck="false" style="flex: 1; min-width: 0; font: inherit; padding: 6px 8px"></div>
+        <div id="w-found" role="status"></div>
+      </details>
       <div class="panel">
         <h2>What happens to the money</h2>
         <p style="font-size: 14px">Your transfer lands at an address where no contract exists yet. Anyone can then ask the lockbox to collect it: it deploys a tiny contract there, pulls the balance in, and books what its own balance grew by against this invoice.</p>
@@ -197,101 +99,86 @@
   }
 </script>
 <script type="module">
-import { createInvoiceDesk, explain } from "./invoice.js";
+import { createCurrencies } from "./currency.js";
+import { cleared, createInvoiceDesk, explain, isNumber } from "./invoice.js";
 import { createPayIn, when } from "./payin.js";
-import { toUnits, fromUnits } from "./playground.js";
-
-// Each script is pinned to a version and to the sha384 of its bytes, so the CDN cannot serve something else.
-const SDK = ["https://cdn.jsdelivr.net/npm/@stellar/stellar-sdk@17.5.0/dist/stellar-sdk.min.js", "sha384-aNdKfB2RHoGc/Ywyjf+Uuen9CehQ/YPSLNiD8kYm1EyaTmGwXOwKeou7PYdo1rqm"];
-const QR = ["https://cdn.jsdelivr.net/npm/qrcode-generator@2.0.4/dist/qrcode.js", "sha384-e9EFD6BGC90bkW9aDV5xbbBfzwN7G8YImHao2lfLVKV/hPB0E0go+H3I64h7oHtA"];
-// Varial is the browser wallet that was called Freighter until October 2026. Its script still sets window.freighterApi.
-const VARIAL = ["https://cdn.jsdelivr.net/npm/@stellar/varial-sdk@7.0.0/build/index.min.js", "sha384-lzvSjmEw9dH/7dv1rpOH1AVh8Mf27+S6hwGF2mUlWb/1n40fO8rKqJWc8HascKd7"];
-
-const $ = (id) => document.getElementById(id);
-const el = (tag, attrs = {}, ...kids) => {
-  const n = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs)) k === "text" ? (n.textContent = v) : n.setAttribute(k, v);
-  n.append(...kids.filter((k) => k !== null && k !== undefined));
-  return n;
-};
-const script = ([src, integrity]) => new Promise((resolve, reject) => {
-  const s = el("script", { src, integrity, crossorigin: "anonymous" });
-  s.onload = resolve;
-  s.onerror = () => reject(new Error(`could not load ${src}`));
-  document.head.append(s);
-});
-const short = (s) => `${s.slice(0, 6)}…${s.slice(-6)}`;
-const explorer = (kind, id) => `https://stellar.expert/explorer/testnet/${kind}/${id}`;
-const link = (kind, id, text) => el("a", { href: explorer(kind, id), text: text ?? short(id), class: "mono", target: "_blank", rel: "noopener" });
-const grouped = fromUnits;
+import { toUnits, fromUnits } from "./base.js";
+import { $, checkList, dear, drawQr, el, fill, flash, inBrowser, insist, keepingPlace, link, loadSdk, loadWasm, publishedGateway, redrawn, short, testWallets, tooSoon, varial } from "./ui.js";
 
 const params = new URLSearchParams(location.search);
-const lockbox = params.get("lockbox") ?? "";
-const number = params.get("invoice") ?? "";
+const lockbox = params.get("lockbox");
+const number = params.get("invoice");
 const note = (params.get("for") ?? "").slice(0, 140);
-const named = /^G[A-Z2-7]{55}$/.test(params.get("payin") ?? "") ? params.get("payin") : null;
 
-let S, desk, inv, wallet = null, failed = false;
-// The pay-in address shown, if this invoice has one that passed every check.
-let payin = null, lane = { account: null, turnedDown: 0 }, laneKnown = false, helper = null;
-// Pay-in accounts that hold money for this invoice right now, whether or not their address is still offered.
-let holding = [];
-const heldAll = () => holding.reduce((sum, s) => sum + s.held, 0n);
-const money = (n) => `${grouped(n)} ${inv.token.symbol}`;
+// The transaction that created the lockbox, if the link says. It saves looking for it and is checked like anything else.
+let made = /^[0-9a-f]{64}$/.test(params.get("made")) ? params.get("made") : null;
+
+let S, desk, currencies, inv = null, wallet = null;
+/** Whether something typed, or in a link, is the address of an account. One wrong letter and it is not. */
+const isAccount = (text) => S.StrKey.isValidEd25519PublicKey(text);
+// The ledger of the last thing done from here. What is read as of an earlier one does not have it yet.
+let since = 0;
+// What the checks came to: "checking", "passed", "failed", or "unsure" when one could not be made.
+// Only "passed" shows the address, or helps anybody pay it.
+let verdict = "checking";
+// The pay-in address shown, if this invoice has one that passed every check. The link may name one, and may have it wrong.
+let payin = null, lane = { account: null }, laneKnown = false, named = null, garbled = false, helper = null;
+// Why that could not be settled, and when to look again.
+let laneUnread = null, laneAgain = Infinity;
+// The accounts that were given a route to this invoice, as far as this page has heard; what tells it of more; and whether it has caught up with that.
+let openings = null, caughtUp = Promise.resolve();
+const opened = new Set();
+/** Waits for one of these, though not for long: nobody is kept from paying because the network does not say what else there is. */
+const soon = (work) => Promise.race([work, new Promise((r) => setTimeout(r, 20_000))]);
+// Pay-in accounts that hold money for this invoice right now and that nobody can empty another way, whether or not their address is still offered; and those whose money nobody can move.
+let holding = [], stuck = [];
+const heldAll = () => holding.reduce((sum, l) => sum + l.held, 0n);
+/** What there is still to pay. Money in a pay-in account can go nowhere but to this invoice, so it is not asked for again. */
+const left = () => (inv.outstanding > heldAll() ? inv.outstanding - heldAll() : 0n);
+// Receipts of this invoice with something left to give back: more arrived than was owed.
+let owed = [];
+const owedAll = () => owed.reduce((sum, r) => sum + r.credit, 0n);
+/** Who it goes back to: the customer the invoice names or, for a payment made by calling the lockbox, whoever made it. */
+const owedTo = () => [...new Set(owed.map((r) => short(r.refund_to) + (r.refund_id === null ? "" : ` (customer number ${r.refund_id})`)))].join(" and ");
+const money = (n) => `${fromUnits(n)} ${inv.token.symbol}`;
 
 // ---- the invoice ----------------------------------------------------------------
-function drawQr(text, box = $("qr")) {
-  box.replaceChildren();
-  if (!window.qrcode) return void (box.hidden = true);
-  const q = window.qrcode(0, "M");
-  q.addData(text, "Alphanumeric");
-  q.make();
-  const n = q.getModuleCount();
-  const NS = "http://www.w3.org/2000/svg";
-  const svg = document.createElementNS(NS, "svg");
-  svg.setAttribute("viewBox", `0 0 ${n} ${n}`);
-  svg.setAttribute("shape-rendering", "crispEdges");
-  let d = "";
-  for (let r = 0; r < n; r += 1) for (let c = 0; c < n; c += 1) if (q.isDark(r, c)) d += `M${c} ${r}h1v1h-1z`;
-  const path = document.createElementNS(NS, "path");
-  path.setAttribute("d", d);
-  path.setAttribute("fill", "#000");
-  svg.append(path);
-  box.append(svg);
-}
-
 function drawInvoice() {
   document.title = `Invoice ${inv.number} · ${money(inv.amount)} · TieOut`;
   $("title").textContent = `No. ${inv.number}`;
   const outstanding = inv.outstanding;
-  const over = inv.waiting > inv.due ? inv.waiting - inv.due : 0n;
+  const over = inv.waiting - inv.due;
   const stamp = $("stamp");
-  stamp.textContent = failed ? "Do not pay" : inv.state;
-  stamp.className = `stamp ${failed || inv.status === "Cancelled" ? "off" : outstanding === 0n ? "paid" : "open"}`;
+  stamp.textContent = { checking: "Checking", passed: inv.state, failed: "Do not pay", unsure: "Do not pay yet" }[verdict];
+  stamp.className = `stamp ${verdict === "checking" ? "open" : verdict !== "passed" || inv.status === "Cancelled" ? "off" : outstanding === 0n ? "paid" : "open"}`;
   if (note) {
     $("note").hidden = false;
     $("note").replaceChildren(el("span", { text: note }), el("br"), el("small", { text: "A note carried in the link. It is not recorded on chain and nothing checks it." }));
   }
-  $("due").textContent = grouped(inv.status === "Cancelled" ? 0n : outstanding);
+  $("due").textContent = fromUnits(left());
   $("due-label").textContent = `${inv.token.symbol} to pay`;
-  $("due-line").textContent = failed ? "A check on this invoice failed. Do not send money to its address."
+  $("due-line").textContent = verdict === "failed" ? "A check on this invoice failed. Do not send any money for it."
+    : verdict === "unsure" ? "Not every check could be made, so this page does not say where to pay it."
+    : inv.ledger < since ? "What was just sent from here is not in these figures yet."
     : inv.status === "Cancelled" ? (inv.waiting > 0n
         ? `The seller cancelled this invoice, and ${money(inv.waiting)} arrived afterwards. It pays for nothing; once collected it is a credit that goes back to the refund recipient.`
-        : "The seller cancelled this invoice. Do not pay it.")
+        : `The seller cancelled this invoice. Do not pay it.${owedAll() > 0n ? ` ${money(owedAll())} of what arrived is waiting to go back to ${owedTo()}.` : ""}`)
     : inv.status === "Paid" ? (inv.waiting > 0n
         ? `Paid in full and booked. A further ${money(inv.waiting)} has arrived since; once collected it is a credit for the refund recipient.`
-        : "Paid in full and booked by the lockbox.")
+        : `Paid in full and booked by the lockbox.${owedAll() > 0n ? ` ${money(owedAll())} more than is owed is waiting to go back to ${owedTo()}.` : ""}`)
     : outstanding === 0n ? `The money has arrived at the address. It is booked when anyone collects it.${over > 0n ? ` ${money(over)} of it is more than was owed and becomes a credit for the refund recipient.` : ""}`
-    : inv.paid > 0n || inv.waiting > 0n ? "Part of this invoice has been paid. The same address takes the rest." : "Nothing has been paid yet.";
+    : inv.paid > 0n || inv.waiting > 0n ? "Part of this invoice has been paid. The same address takes the rest."
+    : holding.length ? "" : "Nothing has been paid yet.";
   // Money in the pay-in account is on its way but is not at the invoice's address until someone passes it on.
-  const held = heldAll();
-  if (!failed && held > 0n) $("due-line").textContent += ` ${money(held)} has arrived at this invoice's pay-in address and has not been passed on yet.`;
+  if (verdict === "passed" && holding.length) $("due-line").textContent = `${$("due-line").textContent} ${money(heldAll())} has arrived at this invoice's pay-in address and has not been passed on yet.`.trim();
 
   const term = (k, v) => [el("dt", { text: k }), el("dd", {}, v)];
   $("terms").replaceChildren(
     ...term("Invoiced", money(inv.amount)),
+    ...(inv.credited > 0n ? term("Taken off since by the seller", money(inv.credited)) : []),
     ...term("Booked by the lockbox", money(inv.paid)),
     ...(inv.waiting > 0n ? term("At the address, not yet collected", money(inv.waiting)) : []),
+    ...(owedAll() > 0n ? term("More than is owed, to go back", money(owedAll())) : []),
     ...term("Token", link("contract", inv.token.contract, `${inv.token.symbol} · ${short(inv.token.contract)}`)),
     ...(inv.token.issuer ? term("Issued by", link("account", inv.token.issuer)) : []),
     ...term("Refunds go only to", el("span", {}, link(inv.customer.startsWith("C") ? "contract" : "account", inv.customer),
@@ -299,71 +186,61 @@ function drawInvoice() {
     ...term("Seller", link("account", inv.seller)),
     ...term("Lockbox", link("contract", inv.lockbox)),
   );
-  const payable = !failed && inv.status !== "Cancelled" && outstanding > 0n;
-  $("payto-label").textContent = payable ? "Pay to this address, with a plain transfer" : "This invoice's own address";
-  $("address").textContent = inv.address;
-  // An address that failed a check is shown for the record, never as something to scan or copy.
-  $("qr").hidden = failed;
-  $("address-tools").hidden = failed;
-  if (!failed) drawQr(inv.address);
-  $("refund-line").textContent = `If more arrives than is owed, the excess becomes a credit that only ${short(inv.customer)} can be refunded${inv.customerId === null ? "" : ` (customer number ${inv.customerId})`}. The seller cannot keep it and cannot redirect it.`;
+  // Nothing to scan, copy or read out before every check has passed.
+  const shown = verdict === "passed";
+  $("payto-label").textContent = shown && left() > 0n ? "Pay to this address, with a plain transfer" : "This invoice's own address";
+  $("address").textContent = shown ? inv.address : verdict === "checking" ? "Shown here once every check has passed." : "Not shown, because not every check has passed.";
+  $("address").className = shown ? "addr" : "soft";
+  $("qr").hidden = !shown;
+  $("address-tools").hidden = !shown;
+  if (shown) drawQr(inv.address, $("qr"));
+  $("refund-line").textContent = `If more arrives than is owed, the excess becomes a credit that only ${short(inv.customer)} can be refunded${inv.customerId === null ? "" : ` (customer number ${inv.customerId})`}. The seller cannot keep it and cannot redirect it, and that wallet can take it back on this page without asking the seller. The same goes for what the seller takes off an invoice that was paid already.`;
 }
 
+/** Makes the checks, lists them, and returns what they came to. */
 async function drawChecks() {
   const list = $("checks");
   try {
-    const results = await desk.check(inv);
-    list.replaceChildren(...results.map((c) => el("li", {},
-      el("span", { class: `tag ${c.pass === false ? "no" : c.pass === null ? "wait" : "ok"}`, text: c.mark }),
-      el("span", {}, c.title, el("small", { text: c.detail })))));
-    return results.every((c) => c.pass !== false);
+    const results = await desk.check(inv, { made });
+    list.replaceWith(checkList(results, list.id));
+    // Found by looking, it goes into the link this page copies, so that the next reader need not look.
+    made = results.find((c) => c.made)?.made ?? made;
+    return results.some((c) => c.pass === false) ? "failed" : cleared(results) ? "passed" : "unsure";
   } catch (err) {
-    list.replaceChildren(el("li", {}, el("span", { class: "tag no", text: "failed" }), el("span", { text: `The checks could not run: ${explain(err)}` })));
-    return false;
+    list.replaceChildren(el("li", {}, el("span", { class: "tag wait", text: "not run" }), el("span", { text: `The checks could not be made: ${reason(err)}` })));
+    return "unsure";
   }
 }
 
-// ---- wallets --------------------------------------------------------------------
-// A wallet here is { name, address, sign(xdr) -> signed xdr }. This page never sees a real wallet's key.
-async function varial() {
-  if (!window.freighterApi) await script(VARIAL).catch(() => {});
-  const api = window.freighterApi;
-  // Every call answers with an `error` field instead of throwing.
-  const there = api && (await api.isConnected().catch(() => null));
-  if (!there?.isConnected) {
-    throw new Error("The Varial wallet (formerly Freighter) was not found in this browser. Install it from varialwallet.com, or use a throwaway test wallet.");
-  }
-  const access = await api.requestAccess();
-  if (access.error || !access.address) throw new Error(access.error?.message ?? "Varial did not share an address.");
-  const net = await api.getNetwork();
-  if (net.error || net.networkPassphrase !== desk.passphrase) {
-    throw new Error("Varial is not on Testnet. Switch its network to Testnet and connect again.");
-  }
-  return {
-    name: "Varial",
-    address: access.address,
-    sign: async (xdr) => {
-      const out = await api.signTransaction(xdr, { networkPassphrase: desk.passphrase, address: access.address });
-      if (out.error || !out.signedTxXdr) throw new Error(out.error?.message ?? "Varial did not sign the transaction.");
-      return out.signedTxXdr;
-    },
-  };
+/** Checks the invoice and draws what follows. Only one that passes gets as far as an address, its own or a pay-in account's. */
+async function judge() {
+  verdict = "checking";
+  draw();
+  verdict = await drawChecks();
+  draw();
+  if (verdict === "passed") caughtUp = openLane();
 }
 
 // ---- the pay panel --------------------------------------------------------------
 const pay = $("pay");
 const log = el("ol", { class: "log", "aria-live": "polite" });
 let busy = false;
+// How much to pay: all that is left, unless somebody types something else. That stays, however often the panel is drawn, unless less than that is left by then.
+const amount = el("input", { id: "amount", inputmode: "decimal" });
+let typedFor = null;
+amount.addEventListener("input", () => (typedFor = left()));
 
 function panel(title, ...kids) {
   pay.replaceChildren(el("h2", { text: title, tabindex: "-1" }), ...kids.filter(Boolean), log);
 }
-function button(label, kind, action, calling = "lockbox", box = pay) {
+function button(label, kind, action, box = pay) {
   const b = el("button", { class: kind, text: label });
-  b.addEventListener("click", () => run(label, action, calling, box));
+  b.addEventListener("click", () => tooSoon(b) || run(label, action, box));
   return b;
 }
-async function run(what, action, calling = "lockbox", box = pay) {
+/** What went wrong, for a person. An error number means something else in each contract. */
+const reason = (err) => explain(err, { token: inv?.token.contract, gateway: payin?.gateway });
+async function run(what, action, box = pay) {
   if (busy) return;
   busy = true;
   document.querySelectorAll(".pay-side button").forEach((b) => (b.disabled = true));
@@ -374,250 +251,353 @@ async function run(what, action, calling = "lockbox", box = pay) {
   try {
     await action((text) => (status.lastChild.textContent = text));
   } catch (err) {
-    problem = explain(err, err.calling ?? calling);
+    problem = reason(err);
     // Whatever went wrong, the invoice may have changed under this page: someone else may have paid or collected.
     await reload().catch(() => {});
-    if (wallet) wallet.info = await desk.wallet(wallet.address, inv).catch(() => wallet.info);
+    if (wallet) await recount();
   }
   busy = false;
-  drawPay();
-  drawLane();
+  status.remove();
+  document.querySelectorAll(".pay-side button").forEach((b) => (b.disabled = false));
+  draw();
   if (problem) box.insertBefore(el("div", { class: "oops", role: "alert", text: problem }), box === pay ? log : null);
   // The button that was pressed is gone; put the keyboard on what replaced it.
-  (box.querySelector("button.go") ?? box.querySelector("h2") ?? pay.querySelector("h2"))?.focus();
+  (box.querySelector("button.go") ?? box.querySelector("h2, input") ?? pay.querySelector("h2"))?.focus();
+}
+/** Somebody to pay the network fee for what anyone may do: the connected wallet, or else one made here and thrown away. */
+const findHelper = async () => (helper = wallet?.info?.exists ? wallet : helper ?? await desk.throwaway());
+/** Has the connected wallet sign what was prepared, and sends it. */
+async function send(xdr, say, sending) {
+  say(`Waiting for ${wallet.name} to sign. The network fee is at most ${fromUnits(desk.feeOf(xdr))} XLM`);
+  const signed = await wallet.sign(xdr);
+  say(sending);
+  return submit(signed);
+}
+async function submit(signed) {
+  const sent = await desk.submit(signed);
+  since = Math.max(since, sent.ledger);
+  return sent;
 }
 const done = (text, hash) => log.prepend(el("li", {}, el("span", { text }), link("tx", hash, "view transaction")));
+/**
+ * Reads the invoice as it stands, what the lockbox owes back on it (only one
+ * that is settled can have been overpaid) and what waits in its pay-in
+ * accounts. What was asked first can be answered last: an older answer than
+ * the one there is could have somebody pay twice, so it is not taken.
+ */
+async function read() {
+  const now = await desk.again(inv);
+  const back = now.status === "Paid" || now.status === "Cancelled" ? await desk.credits(now) : { credits: [] };
+  if (now.ledger >= inv.ledger) [inv, owed] = [now, back.credits];
+  // Also once the invoice is settled: whoever was given a pay-in address can still send money to it.
+  if (laneKnown) {
+    await soon(listen());
+    await lookForMoney().catch(() => {});
+  }
+}
 async function reload() {
-  inv = await desk.load(inv.lockbox, inv.number);
-  if (payin && laneKnown) await lookForMoney().catch(() => {});
+  await read();
   drawInvoice();
+}
+/** What the connected wallet holds now. What it held a moment ago will do if nobody answers. */
+const recount = async () => { wallet.info = await desk.wallet(wallet.address, inv).catch(() => wallet.info); };
+const connect = async (who) => { wallet = { ...who, info: await desk.wallet(who.address, inv) }; };
+
+/** What is drawn, to tell whether it has changed. */
+let drawn = "";
+const picture = () => JSON.stringify([{ ...inv, ledger: inv.ledger < since }, owed, wallet?.address, wallet?.info, [...holding, ...stuck].map((l) => [l.account, l.held, l.stranded, l.usable]),
+  laneKnown, laneUnread, lane.account, lane.turnedDown, lane.doubtful?.checks, offerable()],
+  (_key, value) => (typeof value === "bigint" ? String(value) : value));
+function draw() {
+  keepingPlace(() => {
+    drawInvoice();
+    drawPay();
+    drawLane();
+    drawWrong();
+  });
+  drawn = picture();
+  redrawn();
+}
+/** Looks again, and draws what has changed by itself, if anything has. */
+async function keepUp(returned = false) {
+  if (document.hidden || busy || verdict !== "passed") return;
+  await read().catch(() => {});
+  if (wallet && (returned || picture() !== drawn)) await recount();
+  if (Date.now() > laneAgain) await openLane();
+  // Also when nothing could be read: a pay-in address is withdrawn by the clock, not only by a fresh reading.
+  if (!busy && picture() !== drawn) draw();
 }
 
 function drawPay() {
-  if (failed) {
-    return panel("Do not pay this address", el("div", { class: "oops", role: "alert", text: "A check on this invoice did not pass, so this page will not help you pay it." }));
+  if (verdict === "checking") {
+    return panel("Checking before you pay", el("p", { class: "soft", text: "Comparing the address, the lockbox's code and how it was created with what was published." }));
+  }
+  if (verdict === "failed") {
+    return panel("Do not pay this invoice", el("div", { class: "oops", role: "alert", text: "A check on it did not pass, so this page does not show its address and will not help you pay it." }));
+  }
+  if (verdict === "unsure") {
+    return panel("Not ready to be paid",
+      el("div", { class: "heads-up", role: "status", text: "One of the checks could not be made, so this page does not show the address yet. A lockbox built to steal can look right in every other way." }),
+      el("p", { text: `The list of checks says which one and why. If it stays like this, ask the seller for ${made ? "a new link" : "the link their desk gives, which this one is not"}.` }),
+      el("div", { class: "row" }, button("Check again", "go", judge)));
+  }
+  if (inv.ledger < since) {
+    return panel("Sent, and not shown here yet",
+      el("p", { text: "Your transaction went through, but the server this page asks has not got that far. Until it has, this page does not ask for anything more." }),
+      el("div", { class: "row" }, button("Look again", "go", reload)));
   }
   const outstanding = inv.outstanding;
   const closed = inv.status === "Cancelled" || inv.status === "Paid";
-  if (inv.status === "Cancelled" && inv.waiting === 0n) {
+  // Nothing left to pay or to collect, and something to give back.
+  const back = inv.waiting === 0n && owedAll() > 0n;
+  const aside = `More was paid than is owed. The lockbox keeps ${money(owedAll())} apart for ${owedTo()} and sends it nowhere else.`;
+  if (inv.status === "Cancelled" && inv.waiting === 0n && !back) {
     return panel("Do not pay this invoice", el("p", { text: "The seller cancelled it. Anything sent here now does not pay for anything." }));
   }
-  if (inv.status === "Paid" && inv.waiting === 0n) {
+  if (inv.status === "Paid" && inv.waiting === 0n && !back) {
     return panel("Paid in full", el("p", { text: `The lockbox has booked ${money(inv.paid)} against this invoice. Nothing more is owed.` }));
   }
+  if (outstanding > 0n && left() === 0n) {
+    return panel("Paid, waiting to be passed on", el("p", { text: `${money(heldAll())} is at this invoice's pay-in address, and nothing more is to pay. It reaches the invoice once somebody passes it on. Anyone can, below.` }));
+  }
   if (!wallet) {
-    const title = closed ? "Money arrived that pays for nothing" : outstanding === 0n ? "Paid, waiting to be collected" : "Pay from your wallet";
+    const title = back ? `${money(owedAll())} to go back` : closed ? "Money arrived that pays for nothing" : outstanding === 0n ? "Paid, waiting to be collected" : "Pay from your wallet";
     return panel(title,
-      el("p", { text: closed
+      el("p", { text: back
+        ? `${aside} Connect that wallet and it can take it back, without asking the seller.`
+        : closed
         ? `${money(inv.waiting)} is at the address of an invoice that is ${inv.status.toLowerCase()}. Anyone can have the lockbox collect it, which records it as a credit that only the refund recipient can get back. Connect any testnet wallet to do it.`
         : outstanding === 0n
         ? "The money is at the address. Anyone at all can tell the lockbox to collect it. Connect any testnet wallet to do it."
         : "Connect a wallet on Stellar testnet. This page asks it to sign one transfer of this token to the invoice's address, and refuses to prepare anything that would ask for more." }),
       el("div", { class: "row" },
-        button("Connect Varial (Freighter)", "go", async () => { wallet = await varial(); wallet.info = await desk.wallet(wallet.address, inv); }),
-        button("Use a throwaway test wallet", "quiet", async (say) => {
+        button("Use a test wallet", "go", async (say) => {
           say("Making a test wallet and asking the testnet faucet to fund it");
-          wallet = await desk.throwaway();
-          wallet.info = await desk.wallet(wallet.address, inv);
-        })),
-      el("p", { class: "soft", style: "font-size: 13px; margin-top: 12px", text: "A throwaway wallet is made in this tab, funded with test XLM by the testnet faucet, and gone when you close it." }));
+          await connect((await testWallets(S, desk, [3]))[0]);
+        }),
+        button("Connect Varial (Freighter)", "quiet", async () => connect(await varial(desk.passphrase)))),
+      el("p", { class: "soft", style: "font-size: 13px; margin-top: 12px", text: "The test wallet is made here, funded with test XLM by the testnet faucet and kept in this browser. It is the one the seller's desk calls a customer." }));
   }
 
-  const who = el("div", { class: "wallet" },
+  const connected = el("div", { class: "wallet" },
     el("b", { text: `Connected: ${wallet.name}` }),
     link("account", wallet.address, wallet.address),
     el("span", { class: "soft", text: wallet.info.exists ? ` · holds ${money(wallet.info.balance)}` : " · no account on testnet yet" }));
   const change = el("button", { class: "quiet small", text: "Use another wallet" });
-  change.addEventListener("click", () => { if (!busy) { wallet = null; drawPay(); } });
+  change.addEventListener("click", () => { wallet = null; keepingPlace(drawPay); });
 
   if (!wallet.info.exists) {
-    return panel("Fund this wallet first", who,
+    return panel("Fund this wallet first", connected,
       el("p", { text: "This account has not been created on testnet. The testnet faucet can create it with 10,000 test XLM." }),
       el("div", { class: "row" },
-        button("Fund it from the faucet", "go", async () => { await desk.fund(wallet.address); wallet.info = await desk.wallet(wallet.address, inv); }), change));
+        button("Fund it from the faucet", "go", async () => { await desk.fund(wallet.address); await recount(); }), change));
+  }
+  if (back) {
+    const mine = owed.filter((r) => r.refund_to === wallet.address), seller = wallet.address === inv.seller;
+    return panel(`${money(owedAll())} to go back`, connected, el("p", { text: aside }),
+      mine.length || seller ? null : el("div", { class: "heads-up", text: "Only that wallet, or the seller's, can ask for it. This is neither." }),
+      el("div", { class: "row" },
+        mine.length ? button("Take it back", "go", (say) => giveBack(mine, say)) : seller ? button("Send it back", "go", (say) => giveBack(owed, say)) : null, change));
   }
   if (outstanding === 0n) {
-    return panel("Collect it", who,
+    return panel("Collect it", connected,
       el("p", { text: closed
         ? `${money(inv.waiting)} is waiting at the address. Collecting records it as a credit for the refund recipient. It needs no permission: this wallet only pays the network fee.`
         : `${money(inv.waiting)} is waiting at the address. Collecting needs no permission: this wallet only pays the network fee.` }),
       el("div", { class: "row" }, button("Collect", "go", collect), change));
   }
 
-  const box = el("input", { id: "amount", value: fromUnits(outstanding).replace(/,/g, ""), inputmode: "decimal", "aria-label": `Amount in ${inv.token.symbol}` });
+  const asked = left(), tooMuch = () => { try { return toUnits(amount.value) > asked; } catch { return false; } };
+  if (typedFor === null || (typedFor !== asked && tooMuch())) {
+    typedFor = null;
+    amount.value = fromUnits(asked).replace(/,/g, "");
+  }
+  amount.setAttribute("aria-label", `Amount in ${inv.token.symbol}`);
   const other = wallet.address !== inv.customer
-    ? el("div", { class: "heads-up", text: `This wallet is not the refund recipient. If you send more than is owed, the excess is refundable to ${short(inv.customer)}, not to this wallet.` })
+    ? el("div", { class: "heads-up", text: `This wallet is not the refund recipient. If you send more than is owed, the excess goes back to ${short(inv.customer)}, not to this wallet. So does anything the seller gives back later.` })
     : null;
-  panel("Pay this invoice", who,
+  panel("Pay this invoice", connected,
     el("div", { class: "row" },
-      el("label", { class: "amount" }, box, el("span", { text: inv.token.symbol })),
+      el("label", { class: "amount" }, amount, el("span", { text: inv.token.symbol })),
       button(`Pay with ${wallet.name}`, "go", async (say) => {
-        const amount = toUnits(box.value);
-        say("Preparing the transfer");
-        let xdr;
-        try {
-          xdr = await desk.payment(wallet.address, inv, amount);
-        } catch (err) {
-          throw Object.assign(err, { calling: "token" });
-        }
-        say(`Waiting for ${wallet.name} to sign`);
-        const signed = await wallet.sign(xdr);
-        say("Sending the transfer to testnet");
-        const sent = await desk.submit(signed);
-        done(`Sent ${grouped(amount)} ${inv.token.symbol} to the invoice's address`, sent.hash);
+        const units = toUnits(amount.value);
+        say("Looking for what has been paid already");
+        // Somebody else may have paid it in the meantime, or before to an account this page had not heard of yet.
+        await soon(caughtUp);
         await reload();
-        wallet.info = await desk.wallet(wallet.address, inv);
+        if (left() !== asked) throw new Error(`This invoice has just changed: ${left() > 0n ? money(left()) : "nothing"} is left to pay, not ${money(asked)}. Nothing was sent.`);
+        say("Preparing the transfer");
+        const sent = await send(await desk.payment(wallet.address, inv, units), say, "Sending the transfer to testnet");
+        typedFor = null;
+        done(`Sent ${money(units)} to the invoice's address`, sent.hash);
+        await reload();
+        await recount();
       }),
       change),
     other,
-    heldAll() > 0n ? el("div", { class: "heads-up", text: `${money(heldAll())} is already at this invoice's pay-in address. Pass it on, below, before paying again.` }) : null,
+    holding.length ? el("div", { class: "heads-up", text: `${money(heldAll())} more is already at this invoice's pay-in address, and is not asked for again. Anyone can pass it on, below.` }) : null,
     inv.waiting > 0n ? el("p", { class: "soft", style: "font-size: 13px; margin-top: 12px" },
-      `${money(inv.waiting)} already at the address has not been collected yet. `, (() => {
-        const b = el("button", { class: "quiet small", text: "Collect it now" });
-        b.addEventListener("click", () => run("Collect", collect));
-        return b;
-      })()) : null);
+      `${money(inv.waiting)} already at the address has not been collected yet. `, button("Collect it now", "quiet small", collect)) : null);
+}
+
+/** Has the lockbox send back what was overpaid: one transaction for each receipt that has some of it. */
+async function giveBack(credits, say) {
+  for (const credit of credits) {
+    say("Preparing the refund");
+    const sent = await send(await desk.refund(wallet.address, inv.lockbox, credit), say, "Sending it back on testnet");
+    done(`${money(sent.value)} went back to ${short(credit.refund_to)}`, sent.hash);
+  }
+  await reload();
+  await recount();
 }
 
 async function collect(say) {
   say("Preparing the collection");
-  const xdr = await desk.collection(wallet.address, inv);
-  say(`Waiting for ${wallet.name} to sign`);
-  const signed = await wallet.sign(xdr);
-  say("Collecting on testnet");
-  const sent = await desk.submit(signed);
+  const sent = await send(await desk.collection(wallet.address, inv), say, "Collecting on testnet");
   done("Collected and booked by the lockbox", sent.hash);
   await reload();
-  wallet.info = await desk.wallet(wallet.address, inv);
+  await recount();
 }
 
 // ---- the pay-in address: for a payer who can only send an ordinary payment ---------
 const laneBox = $("payin");
-const laneButton = (label, kind, action) => button(label, kind, action, "gateway", laneBox);
+const laneButton = (label, kind, action) => button(label, kind, action, laneBox);
 
 /** Reads one account and runs every check on it. It is shown as payable only if all of them pass. */
 async function inspect(account) {
   const state = await payin.read(account, inv);
   const checks = await payin.check(account, inv, state);
-  if (routesHere(state)) remember(account);
-  return { account, state, checks, readAt: Date.now(), good: checks.every((c) => c.pass === true) };
+  return { account, state, checks, readAt: Date.now(), good: checks.every((c) => c.pass === true), failed: checks.some((c) => c.pass === false) };
 }
 
 // Offering an address to a payer takes every check. Passing on money that is
-// already in an account takes none: the gateway can only move it to the
-// invoice's address. So the page keeps track of every account it has seen
-// with a route to this invoice, and shows what any of them holds.
-const routesHere = (state) => Boolean(state?.route) && state.route.to === inv.address && state.route.token === inv.token.contract;
+// already in an account takes fewer: the gateway can only move it to the
+// invoice's address. So the page looks into every account it knows of that
+// leads to this invoice and nowhere else, and shows what any of them holds.
+// Those in the link, those this browser has seen, and those the gateway names.
+const known = () => [...new Set([named, ...remembered(), ...[...opened].reverse()].filter(Boolean))];
 const memory = () => `tieout:payin:${inv.lockbox}:${inv.number}`;
-const remembered = () => {
-  try {
-    return JSON.parse(localStorage.getItem(memory()) ?? "[]").filter((a) => /^G[A-Z2-7]{55}$/.test(a)).slice(0, 8);
-  } catch { return []; }
-};
-const remember = (account) => {
-  try { localStorage.setItem(memory(), JSON.stringify([...new Set([account, ...remembered()])].slice(0, 8))); } catch { /* private mode */ }
-};
+const remembered = () => [inBrowser.get(memory(), [])].flat().filter((a) => isAccount(String(a))).slice(0, 8);
+const remember = (account) => inBrowser.set(memory(), [...new Set([account, ...remembered()])].slice(0, 8));
 
-/** Reads every pay-in account this page knows of for the invoice: the one shown, the one in the link, the gateway's, and those seen here before. */
-async function lookForMoney() {
-  const known = [...new Set([lane.account, named, ...remembered(), await payin.find(inv).catch(() => null)].filter(Boolean))];
-  const states = (await Promise.all(known.map((a) => payin.read(a, inv).catch(() => null)))).filter(Boolean);
-  holding = states.filter((st) => routesHere(st) && st.held > 0n && st.ledgersLeft > 0);
-  const mine = states.find((st) => st.account === lane.account);
-  if (mine) Object.assign(lane, { state: mine, readAt: Date.now() });
+/** Reads on in what the gateway has published. Somebody can have been given an address that it names no longer. If that cannot be read, the page goes by those it knows. */
+async function listen() {
+  try {
+    openings ??= await payin.openings(inv);
+    for (const account of await openings()) {
+      if (!opened.has(account) && !lane.account) laneAgain = 0;
+      opened.add(account);
+    }
+  } catch (err) {
+    console.warn("pay-in accounts not looked for this time:", err);
+    // A place to go on from that is over a week old is one the network no longer has.
+    openings = null;
+  }
 }
 
-/**
- * Whether the address may be shown to a payer at this moment. The checks
- * passed when it was read; this asks whether that reading is recent and
- * whether, by the clock, there is still a day left to pay in.
- */
-const offerable = () => Boolean(lane.account) && lane.state.usable
-  && Date.now() - lane.readAt < 5 * 60_000 && Date.now() < lane.state.payBy.getTime() - 86_400_000;
+/** Reads what all of them hold, and the one that is shown in full. */
+async function lookForMoney() {
+  const lanes = await payin.lanes(inv, known());
+  [holding, stuck] = [lanes.filter((l) => l.held > 0n), lanes.filter((l) => l.stranded > 0n)];
+  for (const { account } of holding) remember(account);
+  if (lane.account) Object.assign(lane, { state: await payin.read(lane.account, inv), readAt: Date.now() });
+}
+
+const recent = () => Date.now() - lane.readAt < 5 * 60_000;
+/** Whether the address may be shown to a payer at this moment: it passed its checks, and had time left to be paid when it was last read, a short while ago. */
+const offerable = () => Boolean(lane.account) && lane.state.usable && recent();
 
 /**
  * The address to offer, if any: the first that passes every check, looking
- * at the one named in the link, then the one the gateway remembers for this
- * invoice, then any this browser has seen before.
+ * at the one named in the link, then at any this browser has seen before,
+ * then at those the gateway names, newest first. Anyone can have it name
+ * any number of them, so only those that lead here and have time left are
+ * looked at more closely, and of those a few. Without one, `bad` is the
+ * link's if it failed, and `doubtful` one of which not everything could be
+ * checked, which is not the same as failing.
  */
 async function findLane() {
-  const candidates = [...new Set([named, await payin.find(inv), ...remembered()].filter(Boolean))];
-  let turnedDown = 0, bad = null, unread = null;
-  for (const account of candidates) {
+  const all = known(), able = new Set((await payin.lanes(inv, all)).filter((l) => l.usable && !l.why).map((l) => l.account));
+  let bad = null, doubtful = null, unread = null;
+  for (const account of all.filter((a) => a === named || able.has(a)).slice(0, 6)) {
     const seen = await inspect(account).catch((err) => { unread ??= err; return null; });
-    if (seen?.good) return { ...seen, turnedDown };
-    if (seen) turnedDown++;
-    if (seen && account === named) bad = seen;
+    if (seen?.good) {
+      remember(account);
+      return seen;
+    }
+    if (seen && !seen.failed) doubtful ??= seen;
+    if (seen?.failed && account === named) bad = seen;
   }
-  // Not being able to read an account is not the same as the account failing.
   if (unread) throw unread;
-  return { account: null, turnedDown, ...(bad ? { bad } : {}) };
+  return { account: null, turnedDown: all.length > 0 && !doubtful, bad, doubtful };
 }
 
-const fill = (box, ...kids) => box.replaceChildren(...kids.filter((k) => k !== null && k !== undefined));
-const checkList = (checks) => el("ul", { class: "checks" }, ...checks.map((c) => el("li", {},
-  el("span", { class: `tag ${c.pass === false ? "no" : c.pass === null ? "wait" : "ok"}`, text: c.mark }),
-  el("span", {}, c.title, el("small", { text: c.detail })))));
+// For someone whose payment went to an account this page does not know of: the network lists
+// a week of openings, and the gateway remembers only the newest account, which anyone can
+// replace. So the address can be given by hand. It is made once, so drawing the panel again
+// leaves what is typed in it alone.
+const lookUp = (() => {
+  const box = el("input", { placeholder: "G…", "aria-label": "A pay-in address you sent to", spellcheck: "false", style: "flex: 1; min-width: 0; font: inherit; padding: 6px 8px" });
+  const go = el("button", { class: "quiet small", text: "Look for it" });
+  go.addEventListener("click", () => {
+    const account = box.value.trim();
+    if (!isAccount(account)) return flash(go, "Not an account address");
+    const url = new URL(location.href);
+    url.searchParams.set("payin", account);
+    location.href = url.href;
+  });
+  return el("details", { id: "look-up", style: "margin-top: 12px; font-size: 14px" },
+    el("summary", { text: "Sent to a pay-in address that is not shown here?" }),
+    el("p", { class: "soft", style: "font-size: 13px", text: "Paste the address you sent to. If it has a route to this invoice and holds money, this page will offer to pass it on, whatever else is true of the account." }),
+    el("div", { class: "row" }, box, go));
+})();
 
 function drawLane() {
   const line = $("payin-line");
-  const open = inv.status !== "Cancelled" && inv.outstanding > 0n;
+  const open = left() > 0n;
   // Nothing to offer once the invoice is settled, unless money is still sitting in a pay-in account.
-  if (!payin || !laneKnown || failed || !inv.token.builtIn || (!open && holding.length === 0)) {
+  if (!(laneKnown || laneUnread) || verdict !== "passed" || !inv.token.builtIn || (!open && holding.length + stuck.length === 0)) {
     laneBox.hidden = true;
     line.hidden = true;
-    return;
+    return fill(laneBox);
   }
   laneBox.hidden = false;
-  laneDrawn = laneNow();
+  if (!laneKnown) {
+    line.hidden = true;
+    return fill(laneBox, el("h2", { text: "Paying from an exchange?", tabindex: "-1" }),
+      el("p", { class: "soft", style: "font-size: 14px", text: `This invoice's pay-in address could not be read just now (${laneUnread}). The invoice can still be paid at its own address. This page goes on trying.` }));
+  }
   const why = el("p", { style: "font-size: 14px", text: "An exchange, and some wallets, can only send to an ordinary account address, one that starts with G. This invoice's own address is a contract address. A pay-in address is an ordinary account that nothing can sign for and that can pass money on to this invoice and nowhere else." });
   const title = el("h2", { text: "Paying from an exchange?", tabindex: "-1" });
 
   const passOn = async (account, say) => {
     say("Passing it on to the invoice's address");
-    helper = wallet?.info?.exists ? wallet : helper ?? await desk.throwaway();
-    const moved = await desk.submit(await helper.sign(await payin.forward(helper.address, account)));
-    done(`Passed on ${grouped(moved.value)} ${inv.token.symbol} to the invoice's address`, moved.hash);
+    await findHelper();
+    const moved = await submit(await helper.sign(await payin.forward(helper.address, account)));
+    done(`Passed on ${fromUnits(moved.value)} ${inv.token.symbol} to the invoice's address`, moved.hash);
     await reload();
     say("Collecting it into the lockbox");
-    const booked = await desk.submit(await helper.sign(await desk.collection(helper.address, inv)));
+    const booked = await submit(await helper.sign(await desk.collection(helper.address, inv)));
     done("Collected and booked by the lockbox", booked.hash);
     await reload();
   };
   // Money in a pay-in account is shown whatever the checks say about the account, with the way to move it.
-  const waiting = holding.flatMap((st) => [
-    el("div", { class: st.usable ? "heads-up" : "oops", role: st.usable ? "status" : "alert",
-      text: `${money(st.held)} has arrived at pay-in account ${short(st.account)}. It reaches the invoice when someone passes it on, and anyone can. That has to happen before about ${when(st.until)}: after that it cannot be moved.` }),
-    el("div", { class: "row", style: "margin: 10px 0 14px" }, laneButton("Pass it on and collect", "go", (say) => passOn(st.account, say))),
-  ]);
-
-  // For someone whose payment went to an account this page does not know of: the gateway
-  // remembers one account per invoice and anyone can replace it, so the address can be given by hand.
-  const lookUp = () => {
-    const box = el("input", { placeholder: "G…", "aria-label": "A pay-in address you sent to", spellcheck: "false", style: "flex: 1; min-width: 0; font: inherit; padding: 6px 8px" });
-    const go = el("button", { class: "quiet small", text: "Look for it" });
-    go.addEventListener("click", () => {
-      const account = box.value.trim();
-      if (!/^G[A-Z2-7]{55}$/.test(account)) return flash(go, "Not an account address");
-      const url = new URL(location.href);
-      url.searchParams.set("payin", account);
-      location.href = url.href;
-    });
-    return el("details", { style: "margin-top: 12px; font-size: 14px" },
-      el("summary", { text: "Sent to a pay-in address that is not shown here?" }),
-      el("p", { class: "soft", style: "font-size: 13px", text: "Paste the address you sent to. If it has a route to this invoice and holds money, this page will offer to pass it on, whatever else is true of the account." }),
-      el("div", { class: "row" }, box, go));
-  };
+  const waiting = [...holding.flatMap((l) => [
+    el("div", { class: l.usable ? "heads-up" : "oops", role: l.usable ? "status" : "alert",
+      text: `${money(l.held)} has arrived at pay-in account ${short(l.account)}. It reaches the invoice when someone passes it on, and anyone can. That has to happen before about ${when(l.until)}: after that it cannot be moved.` }),
+    el("div", { class: "row", style: "margin: 10px 0 14px" }, laneButton("Pass it on and collect", "go", (say) => passOn(l.account, say))),
+  ]), ...stuck.map((l) => el("div", { class: "oops", role: "alert", text: `${money(l.stranded)} is in a pay-in account ${l.why}, ${short(l.account)}. Nobody can move it, so it does not count as paid.` }))];
 
   if (!lane.account) {
     line.hidden = true;
     fill(laneBox, title, why, ...waiting,
-      lane.bad ? el("div", { class: "oops", role: "alert", text: lane.made
-        ? "The new account did not pass every check, so it is not shown. If the history check below says it could not be made, the history server is a few seconds behind: reload this page to check the account again. Do not pay it until it passes."
-        : "The pay-in address in this link did not pass its checks. Do not pay it." }) : null,
+      garbled ? el("div", { class: "oops", role: "alert", text: "The pay-in address in this link is not an address: something in it was changed on the way. Do not pay it. Ask the seller for the link again." }) : null,
+      lane.bad ? el("div", { class: "oops", role: "alert", text: `The pay-in address ${lane.bad.account === named ? "in this link" : "just made"} did not pass its checks. Do not pay it.` }) : null,
       lane.bad ? checkList(lane.bad.checks) : null,
+      lane.doubtful ? el("div", { class: "heads-up", role: "status", text: "This invoice has a pay-in address, and one check on it could not be made just now. So it is not shown yet. This page goes on trying." }) : null,
+      lane.doubtful ? checkList(lane.doubtful.checks) : null,
       !lane.bad && lane.turnedDown ? el("p", { class: "soft", style: "font-size: 13px", text: "The account the gateway names for this invoice did not pass the checks, so it is not shown. Anyone can put an account there. Make a new one, or ask the seller for a link that carries theirs." }) : null,
-      open && !holding.length ? el("div", { class: "row" }, laneButton("Make a pay-in address", "go", async (say) => {
+      open && !holding.length ? el("div", { class: "row" }, laneButton(lane.doubtful ? "Make another" : "Make a pay-in address", lane.doubtful ? "quiet" : "go", async (say) => {
         say("Making a test wallet to pay for the account");
         const funder = await desk.throwaway();
         say("Creating the account, locking it and opening its route");
@@ -625,18 +605,19 @@ function drawLane() {
         done("Created a pay-in account with its key switched off", made.lock.hash);
         done("Opened its route to this invoice", made.open.hash);
         say("Checking it the way a payer would");
+        opened.add(made.account);
         remember(made.account);
-        lane = { ...(await inspect(made.account)), turnedDown: 0 };
-        if (!lane.good) lane = { account: null, turnedDown: 0, bad: lane, made: true };
+        const seen = await inspect(made.account);
+        lane = seen.good ? seen : { account: null, bad: seen.failed ? seen : null, doubtful: seen.failed ? null : seen };
+        if (lane.doubtful) laneAgain = Date.now() + 15_000;
       })) : null,
       open && !holding.length ? el("p", { class: "soft", style: "font-size: 13px; margin-top: 12px", text: `Anyone can make one. A throwaway test wallet pays for it: ${inv.token.issuer ? "2" : "1.5"} test XLM stays in the account for good, plus the fee for opening its route for 90 days.` }) : null,
-      lookUp());
+      lookUp);
     return;
   }
 
   // Shown only while it can still be paid in time. Money already in it can be passed on either way.
   const offer = open && offerable();
-  const stale = Date.now() - lane.readAt >= 5 * 60_000;
   const payBy = lane.state.payBy ? when(lane.state.payBy) : "";
   line.hidden = !offer;
   line.replaceChildren("Testnet only. By an ordinary payment: ", el("span", { class: "mono", text: lane.account }),
@@ -647,16 +628,17 @@ function drawLane() {
   copy.addEventListener("click", () => navigator.clipboard.writeText(lane.account).then(() => flash(copy, "Copied")));
   // SEP-7, the standard link for an ordinary payment: a wallet that handles it opens with the address, asset and amount filled in.
   // It names the test network: a wallet that is given no network assumes the public one, where this account does not exist.
-  const sep7 = () => `web+stellar:pay?${new URLSearchParams({
-    destination: lane.account, amount: fromUnits(inv.outstanding).replace(/,/g, ""),
+  // A space is written %20, because not every wallet reads + as one.
+  const sep7 = () => `web+stellar:pay?${String(new URLSearchParams({
+    destination: lane.account, amount: fromUnits(left()).replace(/,/g, ""),
     ...(inv.token.issuer ? { asset_code: inv.token.symbol, asset_issuer: inv.token.issuer } : {}),
     network_passphrase: desk.passphrase,
-  })}`;
+  })).replaceAll("+", "%20")}`;
   fill(laneBox, title, why, ...waiting,
     offer ? el("div", { class: "heads-up", role: "note", text: "Testnet only. This account exists on Stellar's test network and nowhere else, and nobody holds a key to it. Real money sent to this address, from an exchange or from any wallet on the public network, would be lost. No exchange can pay it: exchanges withdraw on the public network." }) : null,
-    !offer && open ? el("div", { class: "heads-up", role: "note", text: stale
-      ? "This page has not been able to read the pay-in account for a few minutes, so its address is hidden until it can."
-      : "This pay-in address is near the end of its life, so it is no longer shown. Do not send to it: a payment might not be passed on in time." }) : null,
+    !offer && open ? el("div", { class: "heads-up", role: "note", text: recent()
+      ? "This pay-in address is near the end of its life, so it is no longer shown. Do not send to it: a payment might not be passed on in time."
+      : "This page has not been able to read the pay-in account for a few minutes, so its address is hidden until it can." }) : null,
     offer ? el("div", { class: "payto", style: "margin-top: 8px; padding-top: 12px; border-top: 1px solid var(--line)" }, qr, el("div", {},
       el("p", { class: "eyebrow", text: `Send ${inv.token.symbol} here, as an ordinary payment` }),
       el("p", { class: "addr", text: lane.account }),
@@ -667,102 +649,108 @@ function drawLane() {
         say("Making a test wallet to stand in for the exchange");
         const exchange = await desk.throwaway();
         say("Sending one ordinary payment, with no contract call in it");
-        const sent = await desk.submit(await exchange.sign(await payin.ordinaryPayment(exchange.address, lane.account, inv, inv.outstanding)));
-        done(`An ordinary payment of ${money(inv.outstanding)} to the pay-in address`, sent.hash);
+        const asked = left(), sent = await submit(await exchange.sign(await payin.ordinaryPayment(exchange.address, lane.account, inv, asked)));
+        done(`An ordinary payment of ${money(asked)} to the pay-in address`, sent.hash);
         await reload();
       })) : null,
-    el("details", { style: "margin-top: 12px; font-size: 14px" },
+    el("details", { id: "lane-checks", style: "margin-top: 12px; font-size: 14px" },
       el("summary", { text: `What was checked about this address (${lane.checks.length} checks, all passed)` }), checkList(lane.checks)),
-    lookUp());
+    lookUp);
 }
 
-// A payment from an exchange arrives when the exchange sends it, so keep looking while the page is open.
-const laneNow = () => `${holding.map((st) => `${st.account}:${st.held}`).join()}|${lane.account}|${offerable()}`;
-let laneDrawn = "";
-setInterval(async () => {
-  if (document.hidden || busy || !payin || !laneKnown || !inv || (inv.outstanding === 0n && !holding.length)) return;
-  await lookForMoney().catch(() => {});
-  // Also true when nothing could be read: an address is withdrawn by the clock, not only by a fresh reading.
-  if (busy || laneNow() === laneDrawn) return;
-  // Someone else may have passed it on or collected it: read the invoice again before drawing.
-  await reload().catch(() => {});
-  if (!busy) { drawInvoice(); drawPay(); drawLane(); }
-}, 10000);
+/** Looks for the invoice's pay-in address, and again later if that could not be settled. It is an extra: the invoice is payable at its own meanwhile. */
+async function openLane() {
+  laneAgain = Infinity;
+  try {
+    const gateway = await publishedGateway();
+    if (!gateway) return;
+    payin ??= createPayIn(S, desk, { gateway, loadWasm: desk.loadWasm });
+    // First by those that can be known of at once. What the gateway has published takes a few seconds to look through.
+    const newest = await payin.find(inv);
+    if (newest) opened.add(newest);
+    lane = await findLane();
+    laneKnown = true;
+    await lookForMoney().catch(() => {});
+    if (!busy && picture() !== drawn) draw();
+    const had = opened.size;
+    await listen();
+    if (opened.size > had) {
+      if (!lane.account) lane = await findLane();
+      await lookForMoney().catch(() => {});
+    }
+  } catch (err) {
+    console.warn("pay-in address not available:", err);
+    laneUnread = reason(err).slice(0, 140);
+  }
+  laneAgain = !laneKnown || lane.doubtful ? Date.now() + 15_000 : Infinity;
+  if (!busy && picture() !== drawn) draw();
+}
+
+// ---- the wrong currency -------------------------------------------------------------
+/** What there was the last time somebody looked for one here, until something else is typed. */
+let astray = null;
+function drawWrong() {
+  const box = $("w-found"), press = (label, kind, action) => el("div", { class: "row", style: "margin-top: 10px" }, button(label, kind, action, $("wrong")));
+  $("wrong").hidden = verdict !== "passed";
+  $("w-line").textContent = `At this address it does not pay the invoice, and it is not lost. It can go back to ${short(inv.customer)} and to nobody else. That takes no permission from the seller.`;
+  if (!astray) return fill(box, press("Look for it", "quiet", async () => {
+    const currency = await currencies.currency($("w-asset").value);
+    astray = { currency, ...await currencies.misSent(inv, currency) };
+  }));
+  const { currency, amount: there, to, why } = astray, some = (n) => `${fromUnits(n)} ${currency.symbol}`;
+  if (there === 0n) return fill(box, el("p", { class: "soft", text: `There is no ${currency.symbol} at this invoice's address.` }));
+  fill(box, el("p", { text: `${some(there)} is at this invoice's address.` }),
+    why ? el("div", { class: "heads-up", text: `${short(to)} ${why}. Look again once it can take it.` }) : press("Send it back", "go", async (say) => {
+      say("Preparing to send it back");
+      await findHelper();
+      const back = await submit(await helper.sign(await currencies.sendOn(helper.address, inv, currency)));
+      done(`${some(back.value)} went back to ${short(to)}`, back.hash);
+      astray = null;
+      $("w-asset").value = "";
+    }));
+}
+$("w-asset").addEventListener("input", () => {
+  astray = null;
+  $("wrong").querySelector(".oops")?.remove();
+  drawWrong();
+});
 
 // ---- start ----------------------------------------------------------------------
-const flash = (b, text) => {
-    b.dataset.label ??= b.textContent;
-    b.textContent = text;
-    clearTimeout(b.timer);
-    b.timer = setTimeout(() => (b.textContent = b.dataset.label), 1400);
-  };
-// Someone may pay from their wallet's own Send screen, or collect from another tab: look again on return.
-document.addEventListener("visibilitychange", async () => {
-  if (document.hidden || busy || !inv || failed) return;
-  await reload().catch(() => {});
-  if (wallet) wallet.info = await desk.wallet(wallet.address, inv).catch(() => wallet.info);
-  if (!busy) { drawPay(); drawLane(); }
-});
+// It may be paid from anywhere: a wallet's own Send screen, a phone that read the QR code, an exchange, another tab. So keep looking while the page is open.
+setInterval(keepUp, 10_000);
+document.addEventListener("visibilitychange", () => keepUp(true));
 $("copy").addEventListener("click", (e) => navigator.clipboard.writeText(inv.address).then(() => flash(e.target, "Copied")));
 $("share").addEventListener("click", (e) => {
-  // The link carries the pay-in address once there is one, so the next reader is shown the same one.
+  // The link carries the pay-in address once there is one, so the next reader is shown the same one, and none that was turned down.
   const url = new URL(location.href);
   if (lane.account) url.searchParams.set("payin", lane.account);
+  else if (lane.bad || !named) url.searchParams.delete("payin");
+  if (made) url.searchParams.set("made", made);
   navigator.clipboard.writeText(url.href).then(() => flash(e.target, "Copied"));
 });
 $("print").addEventListener("click", () => window.print());
 
-if (!/^C[A-Z2-7]{55}$/.test(lockbox) || !/^\d{1,19}$/.test(number)) {
+if (!/^C[A-Z2-7]{55}$/.test(lockbox) || !isNumber(number)) {
   $("loading").hidden = true;
   $("finder").hidden = false;
   if (/^C[A-Z2-7]{55}$/.test(lockbox)) $("f-lockbox").value = lockbox;
 } else {
   try {
-    await Promise.all([script(SDK), script(QR).catch(() => {})]);
-    S = window.StellarSdk;
-    desk = createInvoiceDesk(S, {
-      loadWasm: async (name) => {
-        const res = await fetch(`./wasm/${name}.wasm`);
-        if (!res.ok) throw new Error(`could not load the published ${name} contract`);
-        return new Uint8Array(await res.arrayBuffer());
-      },
-    });
-    inv = await desk.load(lockbox, number);
+    S = await loadSdk();
+    const said = params.get("payin") ?? "";
+    [named, garbled] = [isAccount(said) ? said : null, said !== "" && !isAccount(said)];
+    desk = createInvoiceDesk(S, { loadWasm, dear });
+    currencies = createCurrencies(S, desk);
+    const line = $("loading").lastElementChild;
+    inv = await insist(() => desk.load(lockbox, number), line);
+    await insist(read, line);
     $("loading").hidden = true;
     $("invoice").hidden = false;
-    drawInvoice();
-    panel("Checking before you pay", el("p", { class: "soft", text: "Comparing the address and the lockbox's code with what was published." }));
-    failed = !(await drawChecks());
-    if (failed) drawInvoice();
-    drawPay();
-    // The pay-in address is an extra: if it cannot be read, the invoice is still payable at its own address.
-    try {
-      const deployed = await fetch("./deployed.json").then((r) => (r.ok ? r.json() : {}));
-      // The gateway is the one this site was published with. A link cannot name another.
-      const gateway = deployed.gateway;
-      if (/^C[A-Z2-7]{55}$/.test(gateway ?? "") && !failed) {
-        payin = createPayIn(S, desk, { gateway, loadWasm: desk.loadWasm });
-        lane = await findLane();
-        laneKnown = true;
-        await lookForMoney().catch(() => {});
-        drawInvoice();
-        drawPay();
-        drawLane();
-      }
-    } catch (err) {
-      console.warn("pay-in address not available:", err);
-      payin = null;
-      if (inv.outstanding > 0n) {
-        laneBox.hidden = false;
-        fill(laneBox, el("h2", { text: "Paying from an exchange?" }),
-          el("p", { class: "soft", style: "font-size: 14px", text: `This invoice's pay-in address could not be read just now (${explain(err, "gateway").slice(0, 140)}). The invoice can still be paid at its own address. Reload to try again.` }));
-      }
-    }
+    await judge();
   } catch (err) {
     $("loading").hidden = true;
     $("fatal").hidden = false;
-    $("fatal").textContent = /#2\)/.test(String(err.message)) ? `Lockbox ${short(lockbox)} has no invoice number ${number}.`
-      : `This invoice could not be read from testnet: ${explain(err)}`;
+    $("fatal").textContent = `Invoice ${number} of lockbox ${short(lockbox)} could not be read from testnet. ${reason(err)}`;
     $("finder").hidden = false;
     $("f-lockbox").value = lockbox;
     $("f-invoice").value = number;

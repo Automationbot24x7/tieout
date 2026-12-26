@@ -4,11 +4,14 @@
 
 extern crate std;
 
-use crate::{Error, Gateway, GatewayClient, Route};
+use crate::{Error, Forwarded, Gateway, GatewayClient, Opened, Route};
 use soroban_sdk::{
-    testutils::{storage::Instance as _, Address as _, Ledger as _, MockAuth, MockAuthInvoke},
+    testutils::{
+        storage::Instance as _, Address as _, EnvTestConfig, Events as _, Ledger as _, MockAuth,
+        MockAuthInvoke,
+    },
     token::{StellarAssetClient, TokenClient},
-    Address, Env, IntoVal,
+    Address, Env, Event as _, IntoVal,
 };
 
 mod collector {
@@ -33,7 +36,9 @@ impl World<'_> {
     /// A gateway and a token on a fresh ledger, with authorisation enforced:
     /// a call that needs a signature fails unless the test supplies it.
     fn new() -> Self {
-        let env = Env::default();
+        let env = Env::new_with_config(EnvTestConfig {
+            capture_snapshot_at_drop: false,
+        });
         env.ledger().set_sequence_number(NOW);
         let sac = env.register_stellar_asset_contract_v2(Address::generate(&env));
         let token = TokenClient::new(&env, &sac.address());
@@ -292,13 +297,72 @@ fn the_newest_account_is_remembered_under_its_destination() {
     w.open(&b, &other);
     w.open(&c, &to);
 
-    assert_eq!(w.gateway.latest(&to), Some(c));
+    assert_eq!(w.gateway.latest(&to), Some(c.clone()));
     assert_eq!(w.gateway.latest(&other), Some(b));
     // The older account's route is untouched by a newer one.
     assert_eq!(w.gateway.route(&a).unwrap().to, to);
 
+    // It is remembered through the route's last ledger, and no longer.
+    w.env.ledger().set_sequence_number(EXPIRES);
+    assert_eq!(w.gateway.latest(&to), Some(c));
     w.env.ledger().set_sequence_number(EXPIRES + 1);
     assert_eq!(w.gateway.latest(&to), None);
+}
+
+/// Only opening a route pays for the gateway itself, thirty days ahead. If
+/// nobody opens one for longer the network archives the gateway, and the next
+/// call brings it back: a route that is still good still works.
+#[test]
+fn a_route_outlives_a_gateway_nobody_has_paid_for() {
+    const DAY: u32 = 17_280;
+    let w = World::new();
+    let (account, to) = (w.someone(), w.someone());
+    let gateway = w.gateway.mock_all_auths();
+    gateway.open(&account, &w.token.address, &to, &(NOW + 90 * DAY));
+    let brought_back = || w.env.cost_estimate().resources().disk_read_entries;
+    assert_eq!(brought_back(), 0);
+
+    w.env.ledger().set_sequence_number(NOW + 60 * DAY);
+    w.mint(&account, 25);
+    assert_eq!(w.gateway.forward(&account), 25);
+    assert!(brought_back() > 0);
+    assert_eq!(w.token.balance(&to), 25);
+}
+
+/// Whoever follows the gateway has only its events to go by, so each call's
+/// are compared whole.
+#[test]
+fn opening_and_forwarding_say_what_they_did() {
+    let w = World::new();
+    let (account, to) = (w.someone(), w.someone());
+    let gateway = &w.gateway.address;
+    let said = || w.env.events().all().filter_by_contract(gateway);
+
+    w.open(&account, &to);
+    assert_eq!(
+        said(),
+        [Opened {
+            account: account.clone(),
+            to: to.clone(),
+            token: w.token.address.clone(),
+            expires: EXPIRES,
+        }
+        .to_xdr(&w.env, gateway)]
+    );
+
+    // One unit is money like any other.
+    w.mint(&account, 1);
+    assert_eq!(w.gateway.forward(&account), 1);
+    assert_eq!(
+        said(),
+        [Forwarded {
+            account: account.clone(),
+            to: to.clone(),
+            amount: 1,
+        }
+        .to_xdr(&w.env, gateway)]
+    );
+    assert_eq!(w.token.balance(&to), 1);
 }
 
 #[test]

@@ -3,7 +3,8 @@
 //! Every invoice has its own address, derived from the lockbox and a hash of
 //! the invoice's ID, amount and refund recipient. Money sent there by a plain
 //! transfer is tied to that invoice by the address alone: no off-chain party
-//! reports anything. See `README.md` for the design and its limits.
+//! reports anything. Why it is built this way is in `docs/DESIGN.md`, and what
+//! it does not do in `docs/LIMITS.md`.
 //!
 //! The money rule, true after every call:
 //!
@@ -12,11 +13,22 @@
 //! `shortfall` is money an issuer clawed back that nobody has yet put back;
 //! it is zero in normal operation. Money the lockbox has booked leaves two
 //! ways only: applied cash to the treasury fixed at deployment, and credits
-//! to the recipient recorded on the receipt. Nothing leaves while there is a
-//! shortfall. Two calls pass money through without booking it: `rescue`
-//! sends on, in the same call, exactly what it pulled from an address that
-//! is not a recorded invoice's payment, to the customer that address names;
-//! and `cover` returns to its payer whatever it pulled beyond the shortfall.
+//! to the recipient recorded on the receipt. No key opens a third: even what
+//! a credit note gives back comes out of the seller's own wallet. Nothing
+//! leaves while there is a shortfall.
+//!
+//! Four calls pass money through without booking it. `cover` and
+//! `credit_note` return to the wallet that signed whatever they pulled from
+//! it and did not need. `rescue` sends on exactly what it pulled from an
+//! address that is not a recorded invoice's payment, to the customer that
+//! address names. And `sweep_other` sends the treasury a token that is not
+//! the lockbox's own.
+//!
+//! What a lockbox holds, for whom and how it came to it can be read from its
+//! state, at any time and by anyone: it lists its invoices, the proposals
+//! that wait and every entry of its journal, and a receipt for released money
+//! names the transfer that brought it. Events say the same as it happens, and
+//! who made it happen, but the network forgets those.
 #![no_std]
 
 mod types;
@@ -30,15 +42,30 @@ use soroban_sdk::{
 
 /// Ledgers in a day at five seconds each.
 const DAY: u32 = 17_280;
-/// Storage lifetime. Every call tops what it touches back up to `KEEP`, once
-/// it has fallen below `RENEW`, so a call pays rent only for the time since
+/// Storage lifetime. Every call tops what it writes back up to `KEEP`, once
+/// that has a day less than it, so a call pays rent only for the time since
 /// the previous one. Anything left to expire is archived, not deleted: the
 /// network restores it in the next transaction that needs it, and anyone can
 /// extend a lifetime at any time without going through this contract.
 const KEEP: u32 = 30 * DAY;
-const RENEW: u32 = KEEP - DAY;
+/// The same for the lockbox itself when the seller calls, and then for its
+/// code too. The code costs far more to keep than all else a call touches,
+/// so nobody but the seller pays for it: otherwise a customer who takes back
+/// a credit after a quiet month would pay that month's rent. This is how long
+/// a customer can do so at the usual cost if the seller never calls again.
+const KEEP_CODE: u32 = 120 * DAY;
 /// Most invoices one `collect_many` call accepts.
 const MAX_BATCH: u32 = 10;
+/// Most invoices one `create_many` call accepts. The network allows 16 KB of
+/// events in a transaction, and each invoice recorded publishes one.
+const MAX_RECORDS: u32 = 20;
+/// Most proposals that can wait for the checker at a time. They are kept in
+/// one record, which every proposal and every decision writes again.
+const MAX_WAITING: u32 = 20;
+/// Invoice numbers, and journal entries, kept in one record.
+const PAGE: u64 = 50;
+/// Bytes in a journal entry.
+const ENTRY: u32 = 49;
 
 /// The collector deployed at each invoice address (see `contracts/collector`).
 #[contractclient(name = "CollectorClient")]
@@ -88,14 +115,18 @@ impl TieOut {
             reserved: 0,
             shortfall: 0,
             swept: 0,
+            given_back: 0,
             entries: 0,
             receipts: 0,
+            invoices: 0,
             journal: BytesN::from_array(&env, &[0; 32]),
             period: 1,
         };
-        env.storage().instance().set(&Key::Config, &cfg);
-        env.storage().instance().set(&Key::Books, &books);
-        bump_instance(&env);
+        let instance = env.storage().instance();
+        instance.set(&Key::Config, &cfg);
+        instance.set(&Key::Books, &books);
+        instance.set(&Key::Page, &blank_page(&env));
+        instance.extend_ttl(KEEP_CODE - DAY, KEEP_CODE);
     }
 
     // ---- invoices -----------------------------------------------------------
@@ -110,52 +141,46 @@ impl TieOut {
         amount: i128,
         customer: MuxedAddress,
     ) -> Result<Address, Error> {
-        load_config(&env).seller.require_auth();
-        let ctx = open(&env);
-        if amount <= 0 {
-            return Err(Error::InvalidAmount);
-        }
-        let key = Key::Invoice(invoice);
-        if env.storage().persistent().has(&key) {
-            return Err(Error::InvoiceExists);
-        }
-        let mut inv = Invoice {
-            amount,
-            paid: 0,
-            customer: customer.address(),
-            customer_id: customer.id(),
-            status: InvoiceStatus::Open,
-            collector: false,
-        };
-        if inv.customer == ctx.me {
-            return Err(Error::InvalidAddress);
-        }
-        let address = address_of(&env, invoice, &inv);
-        // Already true if money sent here before the invoice was recorded
-        // has been sent back with `rescue`.
-        inv.collector = address.exists();
-        put(&env, &key, &inv);
-        save(&env, &ctx);
-        InvoiceCreated {
+        seller_signs(&env);
+        let mut ctx = open(&env);
+        let terms = Terms {
             invoice,
             amount,
-            customer: inv.customer,
-            customer_id: inv.customer_id,
-            address: address.clone(),
-        }
-        .publish(&env);
+            customer,
+        };
+        let address = record(&env, &mut ctx, terms)?;
+        save(&env, &ctx);
         Ok(address)
+    }
+
+    /// Records several invoices with one signature, each as `create_invoice`
+    /// would, and returns their addresses in the same order. Either all of
+    /// them are recorded or none is, so an import that was refused can be
+    /// corrected and sent again whole.
+    pub fn create_many(env: Env, invoices: Vec<Terms>) -> Result<Vec<Address>, Error> {
+        seller_signs(&env);
+        if invoices.len() > MAX_RECORDS {
+            return Err(Error::TooMany);
+        }
+        let mut ctx = open(&env);
+        let mut addresses = Vec::new(&env);
+        for terms in invoices.iter() {
+            addresses.push_back(record(&env, &mut ctx, terms)?);
+        }
+        save(&env, &ctx);
+        Ok(addresses)
     }
 
     /// Stops an invoice accepting payment. Whatever already waits at its
     /// address is collected first, so cancelling cannot turn a payment that
     /// was on time into a credit. If that pays the invoice off, there is
     /// nothing left to cancel: the call fails with `InvoiceNotOpen` and
-    /// changes nothing. Money that arrives after a cancellation becomes a
+    /// changes nothing. What was paid before stays applied; `credit_note` can
+    /// give that back. Money that arrives after a cancellation becomes a
     /// credit: to the payer on the pay link, to the invoice's customer on its
     /// address.
     pub fn cancel_invoice(env: Env, invoice: u64) -> Result<(), Error> {
-        load_config(&env).seller.require_auth();
+        seller_signs(&env);
         let mut ctx = open(&env);
         collect_one(&env, &mut ctx, invoice)?;
         let key = Key::Invoice(invoice);
@@ -170,11 +195,80 @@ impl TieOut {
         Ok(())
     }
 
+    /// Takes something off an invoice after it was sent: goods came back, or
+    /// a price was wrong. `total` is what all credit notes on this invoice
+    /// then come to. It has to be more than before, so a call made again
+    /// because its answer was lost fails instead of taking it off twice.
+    ///
+    /// What is still owed shrinks first. Whatever had been paid beyond that
+    /// becomes a credit on a receipt of its own, refundable like any other,
+    /// to the customer the invoice has named all along, whoever paid it. An
+    /// invoice credited in full is cancelled.
+    ///
+    /// That credit is the seller's own money, pulled from the seller's wallet
+    /// by this call. What the invoice was paid still goes to the treasury, so
+    /// the seller's key can take nothing out of a lockbox this way: it gives
+    /// away only what it could give away without one. The seller allows for
+    /// at most `limit`, and what is not needed of that goes straight back, as
+    /// in `cover`. Returns the amount that became a credit.
+    pub fn credit_note(env: Env, invoice: u64, total: i128, limit: i128) -> Result<i128, Error> {
+        let seller = seller_signs(&env);
+        let mut ctx = open(&env);
+        let mut inv = invoice_or_err(&env, invoice)?;
+        if total <= inv.credited || total > inv.amount {
+            return Err(Error::InvalidAmount);
+        }
+        let more = total - inv.credited;
+        let credit = more - more.min(due(&inv));
+        // A cancelled invoice owes nothing, so there is nothing to take off
+        // it but what was paid.
+        if credit > inv.paid {
+            return Err(Error::InvalidAmount);
+        }
+        if credit > limit {
+            return Err(Error::LimitExceeded);
+        }
+        let mut receipt = None;
+        let mut entry = None;
+        if credit > 0 {
+            if pull_needed(&env, &ctx, &seller, limit, credit)? < credit {
+                return Err(Error::LimitExceeded);
+            }
+            ctx.books.credits += credit;
+            ctx.books.given_back += credit;
+            let given = Receipt {
+                applied: 0,
+                credit,
+                ..receipt_for(&inv, invoice, Rail::CreditNote, credit)
+            };
+            receipt = Some(file(&env, &mut ctx.books, &given));
+            let kind = kind_of(&given.rail);
+            entry = Some(post(&env, &mut ctx.books, kind, invoice, credit, 0));
+        }
+        inv.credited = total;
+        inv.paid -= credit;
+        restate(&mut inv);
+        put(&env, &Key::Invoice(invoice), &inv);
+        CreditNote {
+            invoice,
+            total,
+            credit,
+            receipt,
+            entry,
+        }
+        .publish(&env);
+        save(&env, &ctx);
+        Ok(credit)
+    }
+
     // ---- money in -----------------------------------------------------------
 
     /// Pay link. The payer signs, the lockbox pulls `amount` and applies it.
-    /// Any refund of this payment goes to `payer`, at `return_id` if given.
-    /// Returns the receipt number.
+    /// What of it is more than the invoice owes becomes a credit that can
+    /// only go back to `payer`, at `return_id` if given. The rest has paid
+    /// the invoice for good: if the seller later gives some of that back with
+    /// a credit note, it goes to the invoice's customer. Returns the receipt
+    /// number.
     pub fn pay(
         env: Env,
         payer: Address,
@@ -191,25 +285,13 @@ impl TieOut {
             return Err(Error::InvalidAddress);
         }
         let mut inv = invoice_or_err(&env, invoice)?;
-        let token = TokenClient::new(&env, &ctx.cfg.token);
-        let before = token.balance(&ctx.me);
-        token.transfer(&payer, &ctx.me, &amount);
-        let got = token.balance(&ctx.me) - before;
-        // Book what arrived, not what was asked for. A token that delivered
-        // nothing leaves nothing to book.
-        if got <= 0 {
-            return Err(Error::InvalidAmount);
-        }
-        let receipt = apply(
-            &env,
-            &mut ctx.books,
-            invoice,
-            &mut inv,
-            Rail::PayLink,
-            got,
-            payer,
-            return_id,
-        );
+        let got = pull(&env, &ctx, &payer, amount)?;
+        let receipt = Receipt {
+            refund_to: payer,
+            refund_id: return_id,
+            ..receipt_for(&inv, invoice, Rail::PayLink, got)
+        };
+        let receipt = apply(&env, &mut ctx.books, &mut inv, receipt);
         put(&env, &Key::Invoice(invoice), &inv);
         save(&env, &ctx);
         Ok(receipt)
@@ -270,19 +352,9 @@ impl TieOut {
         if ctx.books.shortfall == 0 {
             return Err(Error::NoShortfall);
         }
-        let token = TokenClient::new(&env, &ctx.cfg.token);
-        let before = token.balance(&ctx.me);
-        token.transfer(&from, &ctx.me, &amount);
-        let got = token.balance(&ctx.me) - before;
-        let covered = got.min(ctx.books.shortfall);
-        if covered <= 0 {
-            return Err(Error::InvalidAmount);
-        }
-        if got > covered {
-            token.transfer(&ctx.me, &from, &(got - covered));
-        }
+        let covered = pull_needed(&env, &ctx, &from, amount, ctx.books.shortfall)?;
         ctx.books.shortfall -= covered;
-        let entry = journal(&env, &mut ctx.books, KIND_COVERED, 0, covered, 0);
+        let entry = post(&env, &mut ctx.books, KIND_COVERED, 0, covered, 0);
         Covered {
             from,
             amount: covered,
@@ -383,8 +455,29 @@ impl TieOut {
         ctx.books.applied = 0;
         ctx.books.swept += amount;
         TokenClient::new(&env, &ctx.cfg.token).transfer(&ctx.me, &ctx.cfg.treasury, &amount);
-        let entry = journal(&env, &mut ctx.books, KIND_SWEEP, 0, amount, 0);
+        let entry = post(&env, &mut ctx.books, KIND_SWEEP, 0, amount, 0);
         Swept { amount, entry }.publish(&env);
+        save(&env, &ctx);
+        Ok(amount)
+    }
+
+    /// Sends the treasury what the lockbox holds of any token but its own:
+    /// somebody sent it here by mistake, and nothing says who. The seller can
+    /// then return it. Anyone may call. The treasury has to be able to hold
+    /// that token. As with `rescue`, `token` can be any contract, so the
+    /// event proves nothing about value.
+    pub fn sweep_other(env: Env, token: Address) -> Result<i128, Error> {
+        let ctx = open(&env);
+        if token == ctx.cfg.token {
+            return Err(Error::WrongToken);
+        }
+        let other = TokenClient::new(&env, &token);
+        let amount = other.balance(&ctx.me);
+        if amount <= 0 {
+            return Err(Error::NothingToSweep);
+        }
+        other.transfer(&ctx.me, &ctx.cfg.treasury, &amount);
+        OtherSwept { token, amount }.publish(&env);
         save(&env, &ctx);
         Ok(amount)
     }
@@ -434,7 +527,7 @@ impl TieOut {
         put(&env, &key, &rec);
         put(&env, &request_key, &true);
         TokenClient::new(&env, &ctx.cfg.token).transfer(&ctx.me, &to, &amount);
-        let entry = journal(&env, &mut ctx.books, KIND_REFUND, receipt, amount, 0);
+        let entry = post(&env, &mut ctx.books, KIND_REFUND, receipt, amount, 0);
         Refunded {
             receipt,
             request,
@@ -453,8 +546,9 @@ impl TieOut {
     /// The maker proposes applying parked money to an invoice, citing the
     /// transfer that brought it (`tx`, `index`). The amount is reserved until
     /// the checker decides. The contract cannot read that transfer, which is
-    /// why a second key must agree and why a release can never create a
-    /// refundable credit. The first amount approved against a transfer is
+    /// why a second key must agree and why a release never creates a credit:
+    /// all that two mistaken or dishonest keys can do with parked money is
+    /// send it to the treasury. The first amount approved against a transfer is
     /// taken as its size: later proposals citing it cannot exceed what that
     /// release left unapplied. So to split one transfer across two invoices,
     /// the first proposal names the whole transfer; what its invoice does not
@@ -478,16 +572,25 @@ impl TieOut {
         if left.is_some_and(|left| amount > left) {
             return Err(Error::EvidenceUsed);
         }
-        let key = Key::Proposal(tx.clone(), index);
-        if env.storage().persistent().has(&key) {
+        let mut waiting = load_proposals(&env);
+        if position(&waiting, &tx, index).is_some() {
             return Err(Error::ProposalExists);
+        }
+        if waiting.len() >= MAX_WAITING {
+            return Err(Error::TooMany);
         }
         if amount > ctx.books.parked {
             return Err(Error::ExceedsParked);
         }
         ctx.books.parked -= amount;
         ctx.books.reserved += amount;
-        put(&env, &key, &Proposal { invoice, amount });
+        waiting.push_back(Proposal {
+            tx: tx.clone(),
+            index,
+            invoice,
+            amount,
+        });
+        put(&env, &Key::Proposals, &waiting);
         Proposed {
             invoice,
             tx,
@@ -502,9 +605,9 @@ impl TieOut {
     /// The checker approves a proposal, naming the invoice and amount being
     /// approved. If the stored proposal differs, because the maker replaced
     /// it after the checker looked, nothing happens. The money is applied to
-    /// the invoice, up to what the invoice still owes; anything above that
-    /// goes back to parked, so a release can never create a refundable
-    /// credit. Fails if the invoice owes nothing. Returns the receipt number.
+    /// the invoice, up to what the invoice still owes, and anything above that
+    /// goes back to parked. Fails if the invoice owes nothing. Returns the
+    /// number of the receipt, which names the transfer.
     pub fn approve(
         env: Env,
         tx: BytesN<32>,
@@ -514,8 +617,7 @@ impl TieOut {
     ) -> Result<u64, Error> {
         load_config(&env).checker.require_auth();
         let mut ctx = open(&env);
-        let key = Key::Proposal(tx.clone(), index);
-        let p: Proposal = get(&env, &key).ok_or(Error::ProposalNotFound)?;
+        let p = take_proposal(&env, &tx, index)?;
         if p.invoice != invoice || p.amount != amount {
             return Err(Error::ProposalChanged);
         }
@@ -527,20 +629,10 @@ impl TieOut {
         let returned = p.amount - applied;
         ctx.books.reserved -= p.amount;
         ctx.books.parked += returned;
-        let customer = inv.customer.clone();
-        let customer_id = inv.customer_id;
-        let receipt = apply(
-            &env,
-            &mut ctx.books,
-            invoice,
-            &mut inv,
-            Rail::Released,
-            applied,
-            customer,
-            customer_id,
-        );
+        let rail = Rail::Released(tx.clone(), index);
+        let receipt = receipt_for(&inv, invoice, rail, applied);
+        let receipt = apply(&env, &mut ctx.books, &mut inv, receipt);
         put(&env, &Key::Invoice(invoice), &inv);
-        env.storage().persistent().remove(&key);
         let evidence = Key::Released(tx.clone(), index);
         let left: i128 = get(&env, &evidence).unwrap_or(p.amount);
         put(&env, &evidence, &(left - applied));
@@ -578,7 +670,7 @@ impl TieOut {
     /// Closes the open period and stores a snapshot of the books. Fails while
     /// there is a shortfall or a proposal is waiting.
     pub fn close(env: Env) -> Result<Snapshot, Error> {
-        load_config(&env).seller.require_auth();
+        seller_signs(&env);
         let mut ctx = open(&env);
         if ctx.books.shortfall > 0 {
             return Err(Error::Shortfall);
@@ -595,8 +687,10 @@ impl TieOut {
             credits: b.credits,
             parked: b.parked,
             swept: b.swept,
+            given_back: b.given_back,
             entries: b.entries,
             receipts: b.receipts,
+            invoices: b.invoices,
             journal: b.journal.clone(),
         };
         put(&env, &Key::Snapshot(b.period), &snapshot);
@@ -636,6 +730,12 @@ impl TieOut {
         invoice_or_err(&env, invoice)
     }
 
+    /// The numbers of the invoices, in the order they were recorded, fifty to
+    /// a page. `status` says how many there are.
+    pub fn invoices(env: Env, page: u32) -> Vec<u64> {
+        get(&env, &Key::Invoices(page)).unwrap_or(Vec::new(&env))
+    }
+
     /// The address that belongs to a recorded invoice.
     pub fn invoice_address(env: Env, invoice: u64) -> Result<Address, Error> {
         Ok(address_of(&env, invoice, &invoice_or_err(&env, invoice)?))
@@ -661,8 +761,19 @@ impl TieOut {
         get(&env, &Key::Receipt(receipt)).ok_or(Error::ReceiptNotFound)
     }
 
-    pub fn proposal(env: Env, tx: BytesN<32>, index: u32) -> Option<Proposal> {
-        get(&env, &Key::Proposal(tx, index))
+    /// The proposals that wait for the checker, oldest first.
+    pub fn proposals(env: Env) -> Vec<Proposal> {
+        load_proposals(&env)
+    }
+
+    /// The journal as it was hashed, 49 bytes to an entry and fifty entries
+    /// to a page. `status` says how many there are, and the hash.
+    pub fn journal(env: Env, page: u32) -> Bytes {
+        let entries = load_books(&env).entries;
+        if u64::from(page) == entries / PAGE {
+            return load_page(&env).slice(..(entries % PAGE) as u32 * ENTRY);
+        }
+        get(&env, &Key::Journal(page)).unwrap_or(Bytes::new(&env))
     }
 
     pub fn snapshot(env: Env, period: u32) -> Option<Snapshot> {
@@ -680,6 +791,25 @@ fn load_books(env: &Env) -> Books {
     env.storage().instance().get(&Key::Books).unwrap()
 }
 
+fn load_page(env: &Env) -> Bytes {
+    env.storage().instance().get(&Key::Page).unwrap()
+}
+
+/// A page of the journal with nothing on it yet.
+fn blank_page(env: &Env) -> Bytes {
+    Bytes::from_array(env, &[0; PAGE as usize * ENTRY as usize])
+}
+
+/// Asks for the seller's signature, and has this call pay for the lockbox's
+/// code.
+fn seller_signs(env: &Env) -> Address {
+    let seller = load_config(env).seller;
+    seller.require_auth();
+    let instance = env.storage().instance();
+    instance.extend_ttl(KEEP_CODE - DAY, KEEP_CODE);
+    seller
+}
+
 fn tracked(b: &Books) -> i128 {
     b.applied + b.credits + b.parked + b.reserved
 }
@@ -692,21 +822,22 @@ fn tracked(b: &Books) -> i128 {
 /// the books expect is a clawback, recorded as a shortfall. Either way the
 /// change gets a journal entry.
 fn open(env: &Env) -> Ctx {
-    bump_instance(env);
     let cfg = load_config(env);
     let mut books = load_books(env);
     let me = env.current_contract_address();
+    env.deployer()
+        .extend_ttl_for_contract_instance(me.clone(), KEEP - DAY, KEEP);
     let balance = TokenClient::new(env, &cfg.token).balance(&me);
     let expected = tracked(&books) - books.shortfall;
     if balance > expected {
         let amount = balance - expected;
         books.parked += amount;
-        let entry = journal(env, &mut books, KIND_PARKED, 0, amount, 0);
+        let entry = post(env, &mut books, KIND_PARKED, 0, amount, 0);
         Parked { amount, entry }.publish(env);
     } else if balance < expected {
         let amount = expected - balance;
         books.shortfall += amount;
-        let entry = journal(env, &mut books, KIND_SHORTFALL, 0, amount, 0);
+        let entry = post(env, &mut books, KIND_SHORTFALL, 0, amount, 0);
         ShortfallBooked { amount, entry }.publish(env);
     }
     Ctx { cfg, books, me }
@@ -716,14 +847,59 @@ fn save(env: &Env, ctx: &Ctx) {
     env.storage().instance().set(&Key::Books, &ctx.books);
 }
 
-/// Appends an entry to the journal hash and returns its number.
+/// Has `from` pay the lockbox and returns what arrived, which is what gets
+/// booked: not what was asked for. A token that delivered nothing leaves
+/// nothing to book.
+fn pull(env: &Env, ctx: &Ctx, from: &Address, amount: i128) -> Result<i128, Error> {
+    let token = TokenClient::new(env, &ctx.cfg.token);
+    let before = token.balance(&ctx.me);
+    token.transfer(from, &ctx.me, &amount);
+    let got = token.balance(&ctx.me) - before;
+    if got <= 0 {
+        return Err(Error::InvalidAmount);
+    }
+    Ok(got)
+}
+
+/// Has `from` pay the lockbox what it `signed` for, keeps what is `needed` of
+/// that and sends the rest straight back. The transfer is always for exactly
+/// the amount signed, so nobody can make it fail by changing what is needed
+/// just ahead of it. Returns what was kept.
+fn pull_needed(
+    env: &Env,
+    ctx: &Ctx,
+    from: &Address,
+    signed: i128,
+    needed: i128,
+) -> Result<i128, Error> {
+    let got = pull(env, ctx, from, signed)?;
+    let kept = got.min(needed);
+    if got > kept {
+        TokenClient::new(env, &ctx.cfg.token).transfer(&ctx.me, from, &(got - kept));
+    }
+    Ok(kept)
+}
+
+/// Writes an entry into the journal, brings the journal's hash up to date and
+/// returns the entry's number.
 ///
-/// `next = sha256(previous[32] || entry[8] || kind[1] || reference[8] || amount[16] || applied[16])`,
-/// big-endian, 81 bytes. `reference` is the invoice for a receipt, the receipt
-/// for a refund, and zero otherwise. `applied` is the part of a receipt that
-/// went to its invoice, the rest being credit, and zero for other kinds. With
-/// both amounts hashed, the journal alone determines the books.
-fn journal(
+/// An entry is 49 bytes, big-endian:
+/// `kind[1] || reference[8] || amount[16] || applied[16] || time[8]`, and
+/// `hash = sha256(previous hash[32] || number[8] || entry[49])`.
+/// `reference` is the invoice for a receipt or a credit note, the receipt for
+/// a refund, and zero otherwise. `applied` is the part of a receipt that went
+/// to its invoice, the rest being credit, and zero for other kinds. `time` is
+/// the ledger's, in seconds. So the journal alone gives every amount in the
+/// books, taking what is parked and what is reserved together.
+///
+/// The page being filled is part of the lockbox's instance, which every call
+/// writes, and is as long as a full one from the start. The network holds a
+/// call to the records and the number of bytes that it declared when it was
+/// prepared. So something booked in between, such as a stranger's dust, does
+/// not make it need more than that. A page that is full is stored as a record
+/// of its own, and close to the end of one a call has to declare that as well
+/// (`makeRoom` in docs/invoice.js).
+fn post(
     env: &Env,
     books: &mut Books,
     kind: u8,
@@ -731,14 +907,24 @@ fn journal(
     amount: i128,
     applied: i128,
 ) -> u64 {
+    let mut entry = [0; ENTRY as usize];
+    entry[0] = kind;
+    entry[1..9].copy_from_slice(&reference.to_be_bytes());
+    entry[9..25].copy_from_slice(&amount.to_be_bytes());
+    entry[25..41].copy_from_slice(&applied.to_be_bytes());
+    entry[41..].copy_from_slice(&env.ledger().timestamp().to_be_bytes());
+    let mut page = load_page(env);
+    page.copy_from_slice((books.entries % PAGE) as u32 * ENTRY, &entry);
     books.entries += 1;
-    let mut bytes = Bytes::from_array(env, &books.journal.to_array());
-    bytes.extend_from_array(&books.entries.to_be_bytes());
-    bytes.push_back(kind);
-    bytes.extend_from_array(&reference.to_be_bytes());
-    bytes.extend_from_array(&amount.to_be_bytes());
-    bytes.extend_from_array(&applied.to_be_bytes());
-    books.journal = env.crypto().sha256(&bytes).to_bytes();
+    if books.entries.is_multiple_of(PAGE) {
+        put(env, &Key::Journal((books.entries / PAGE) as u32 - 1), &page);
+        page = blank_page(env);
+    }
+    env.storage().instance().set(&Key::Page, &page);
+    let mut hashed = Bytes::from_array(env, &books.journal.to_array());
+    hashed.extend_from_array(&books.entries.to_be_bytes());
+    hashed.extend_from_array(&entry);
+    books.journal = env.crypto().sha256(&hashed).to_bytes();
     books.entries
 }
 
@@ -778,8 +964,70 @@ fn due(inv: &Invoice) -> i128 {
     if inv.status == InvoiceStatus::Cancelled {
         0
     } else {
-        inv.amount - inv.paid
+        inv.amount - inv.credited - inv.paid
     }
+}
+
+/// Brings an invoice's status into line with its amounts. One that was
+/// cancelled stays so.
+fn restate(inv: &mut Invoice) {
+    inv.status = if inv.status == InvoiceStatus::Cancelled || inv.credited == inv.amount {
+        InvoiceStatus::Cancelled
+    } else if due(inv) == 0 {
+        InvoiceStatus::Paid
+    } else if inv.paid > 0 {
+        InvoiceStatus::Partial
+    } else {
+        InvoiceStatus::Open
+    };
+}
+
+/// Records one invoice, adds it to the list of all there are, and returns its
+/// address.
+fn record(env: &Env, ctx: &mut Ctx, terms: Terms) -> Result<Address, Error> {
+    let Terms {
+        invoice,
+        amount,
+        customer,
+    } = terms;
+    if amount <= 0 {
+        return Err(Error::InvalidAmount);
+    }
+    let key = Key::Invoice(invoice);
+    if env.storage().persistent().has(&key) {
+        return Err(Error::InvoiceExists);
+    }
+    let mut inv = Invoice {
+        amount,
+        paid: 0,
+        credited: 0,
+        customer: customer.address(),
+        customer_id: customer.id(),
+        status: InvoiceStatus::Open,
+        collector: false,
+    };
+    if inv.customer == ctx.me {
+        return Err(Error::InvalidAddress);
+    }
+    let address = address_of(env, invoice, &inv);
+    // Already true if money sent here before the invoice was recorded
+    // has been sent back with `rescue`.
+    inv.collector = address.exists();
+    put(env, &key, &inv);
+    let list = Key::Invoices((ctx.books.invoices / PAGE) as u32);
+    let mut page: Vec<u64> = get(env, &list).unwrap_or(Vec::new(env));
+    page.push_back(invoice);
+    put(env, &list, &page);
+    ctx.books.invoices += 1;
+    InvoiceCreated {
+        invoice,
+        amount,
+        customer: inv.customer,
+        customer_id: inv.customer_id,
+        address: address.clone(),
+    }
+    .publish(env);
+    Ok(address)
 }
 
 /// Collects one invoice address. Returns zero if it holds nothing.
@@ -800,18 +1048,8 @@ fn collect_one(env: &Env, ctx: &mut Ctx, invoice: u64) -> Result<i128, Error> {
     CollectorClient::new(env, &address).sweep(&ctx.cfg.token);
     let got = token.balance(&ctx.me) - before;
     if got > 0 {
-        let customer = inv.customer.clone();
-        let customer_id = inv.customer_id;
-        apply(
-            env,
-            &mut ctx.books,
-            invoice,
-            &mut inv,
-            Rail::InvoiceAddress,
-            got,
-            customer,
-            customer_id,
-        );
+        let receipt = receipt_for(&inv, invoice, Rail::InvoiceAddress, got);
+        apply(env, &mut ctx.books, &mut inv, receipt);
     }
     put(env, &Key::Invoice(invoice), &inv);
     Ok(got)
@@ -835,17 +1073,37 @@ fn ensure_collector(env: &Env, cfg: &Config, invoice: u64, deployer: DeployerWit
         }
         .publish(env);
     }
-    env.deployer().extend_ttl(address, RENEW, KEEP);
+    env.deployer().extend_ttl(address, KEEP - DAY, KEEP);
+}
+
+/// The proposals that wait for the checker, oldest first.
+fn load_proposals(env: &Env) -> Vec<Proposal> {
+    get(env, &Key::Proposals).unwrap_or(Vec::new(env))
+}
+
+/// Where in the list the proposal is that cites this transfer, if any does.
+fn position(waiting: &Vec<Proposal>, tx: &BytesN<32>, index: u32) -> Option<u32> {
+    let mut proposals = waiting.iter();
+    let at = proposals.position(|p| p.tx == *tx && p.index == index);
+    at.map(|at| at as u32)
+}
+
+/// Takes a proposal off the list and returns it.
+fn take_proposal(env: &Env, tx: &BytesN<32>, index: u32) -> Result<Proposal, Error> {
+    let mut waiting = load_proposals(env);
+    let at = position(&waiting, tx, index).ok_or(Error::ProposalNotFound)?;
+    let p = waiting.get_unchecked(at);
+    waiting.remove_unchecked(at);
+    put(env, &Key::Proposals, &waiting);
+    Ok(p)
 }
 
 /// Removes a proposal and returns its money from reserved to parked.
 fn drop_proposal(env: &Env, tx: BytesN<32>, index: u32, by: Address) -> Result<(), Error> {
     let mut ctx = open(env);
-    let key = Key::Proposal(tx.clone(), index);
-    let p: Proposal = get(env, &key).ok_or(Error::ProposalNotFound)?;
+    let p = take_proposal(env, &tx, index)?;
     ctx.books.reserved -= p.amount;
     ctx.books.parked += p.amount;
-    env.storage().persistent().remove(&key);
     Rejected {
         invoice: p.invoice,
         tx,
@@ -858,65 +1116,68 @@ fn drop_proposal(env: &Env, tx: BytesN<32>, index: u32, by: Address) -> Result<(
     Ok(())
 }
 
-/// Ties `got` to an invoice: up to the amount due is applied, the rest becomes
-/// a credit refundable to `refund_to`. Returns the receipt number.
-#[allow(clippy::too_many_arguments)]
-fn apply(
-    env: &Env,
-    books: &mut Books,
-    invoice: u64,
-    inv: &mut Invoice,
-    rail: Rail,
-    got: i128,
-    refund_to: Address,
-    refund_id: Option<u64>,
-) -> u64 {
-    let applied = got.min(due(inv));
-    let credit = got - applied;
-    inv.paid += applied;
-    if inv.status != InvoiceStatus::Cancelled {
-        inv.status = if inv.paid == inv.amount {
-            InvoiceStatus::Paid
-        } else if inv.paid > 0 {
-            InvoiceStatus::Partial
-        } else {
-            InvoiceStatus::Open
-        };
+/// A receipt for money that came for an invoice, refundable to the invoice's
+/// customer, all of it applied.
+fn receipt_for(inv: &Invoice, invoice: u64, rail: Rail, amount: i128) -> Receipt {
+    Receipt {
+        invoice,
+        rail,
+        amount,
+        applied: amount,
+        credit: 0,
+        refund_to: inv.customer.clone(),
+        refund_id: inv.customer_id,
     }
-    books.applied += applied;
-    books.credits += credit;
-    books.receipts += 1;
-    let receipt = books.receipts;
-    put(
-        env,
-        &Key::Receipt(receipt),
-        &Receipt {
-            invoice,
-            rail,
-            amount: got,
-            applied,
-            credit,
-            refund_to,
-            refund_id,
-        },
-    );
-    let kind = match rail {
+}
+
+/// The kind of journal entry that goes with a receipt.
+fn kind_of(rail: &Rail) -> u8 {
+    match rail {
         Rail::PayLink => KIND_PAY_LINK,
         Rail::InvoiceAddress => KIND_INVOICE_ADDRESS,
-        Rail::Released => KIND_RELEASED,
-    };
-    let entry = journal(env, books, kind, invoice, got, applied);
+        Rail::Released(..) => KIND_RELEASED,
+        Rail::CreditNote => KIND_CREDIT_NOTE,
+    }
+}
+
+/// Stores a receipt and returns its number.
+fn file(env: &Env, books: &mut Books, receipt: &Receipt) -> u64 {
+    books.receipts += 1;
+    put(env, &Key::Receipt(books.receipts), receipt);
+    books.receipts
+}
+
+/// Ties what a receipt is for to its invoice: up to the amount due is applied
+/// and the rest becomes a credit. Stores the receipt with that on it and
+/// returns its number.
+fn apply(env: &Env, books: &mut Books, inv: &mut Invoice, mut receipt: Receipt) -> u64 {
+    receipt.applied = receipt.amount.min(due(inv));
+    receipt.credit = receipt.amount - receipt.applied;
+    inv.paid += receipt.applied;
+    restate(inv);
+    books.applied += receipt.applied;
+    books.credits += receipt.credit;
+    let number = file(env, books, &receipt);
+    let Receipt {
+        invoice,
+        rail,
+        amount,
+        applied,
+        credit,
+        ..
+    } = receipt;
+    let entry = post(env, books, kind_of(&rail), invoice, amount, applied);
     Received {
         invoice,
-        receipt,
+        receipt: number,
         rail,
-        amount: got,
+        amount,
         applied,
         credit,
         entry,
     }
     .publish(env);
-    receipt
+    number
 }
 
 fn invoice_or_err(env: &Env, invoice: u64) -> Result<Invoice, Error> {
@@ -930,11 +1191,7 @@ fn get<T: soroban_sdk::TryFromVal<Env, soroban_sdk::Val>>(env: &Env, key: &Key) 
 /// Writes a persistent entry and tops up its lifetime.
 fn put<T: soroban_sdk::IntoVal<Env, soroban_sdk::Val>>(env: &Env, key: &Key, value: &T) {
     env.storage().persistent().set(key, value);
-    env.storage().persistent().extend_ttl(key, RENEW, KEEP);
-}
-
-fn bump_instance(env: &Env) {
-    env.storage().instance().extend_ttl(RENEW, KEEP);
+    env.storage().persistent().extend_ttl(key, KEEP - DAY, KEEP);
 }
 
 #[cfg(test)]

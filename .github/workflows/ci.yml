@@ -25,21 +25,46 @@ jobs:
         run: cargo fmt --all -- --check
       - name: Lint
         run: cargo clippy --workspace --all-targets -- -D warnings
-      # 72 tests: 57 of the lockbox, including 1,000 random call sequences,
-      # and 15 of the gateway. They load the other contracts from wasm/, the
-      # files that are deployed.
+      # 113 tests: 93 of the lockbox, including 1,000 random call sequences,
+      # 17 of the gateway and 3 of the collector. They load the other
+      # contracts from wasm/, the files that are deployed.
       - name: Test
         run: cargo test --workspace
+
+  mutants:
+    name: Contract tests notice broken contracts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-mutants-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+      # Breaks every guard, signature check, sum and event of the three
+      # contracts, one at a time, and fails if the tests let one through.
+      - name: Break the contracts on purpose
+        run: npm run mutants
 
   build:
     name: Contracts build from source
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Install Rust with the contract target
+      # Pinned, as the CLI below is: another compiler can produce other bytes.
+      - name: Install Rust 1.100.1 with the contract target
         run: |
-          rustup toolchain install stable --profile minimal --target wasm32v1-none
-          rustup default stable
+          rustup toolchain install 1.100.1 --profile minimal --target wasm32v1-none
+          rustup default 1.100.1
       - name: Install Stellar CLI 30.1.0
         run: |
           curl -fsSL -o cli.tar.gz https://github.com/stellar/stellar-cli/releases/download/v30.1.0/stellar-cli-30.1.0-x86_64-unknown-linux-gnu.tar.gz
@@ -74,6 +99,9 @@ jobs:
       # which includes testnet having been reset since the record was made.
       - name: Live check of the recorded lockbox on testnet
         run: npm run demo
+      # Would book anything that had arrived. Nothing has, so it sends nothing.
+      - name: Collecting for a lockbox, as anyone may
+        run: npm run collect -- "$(node -p "require('./evidence/testnet.json').contracts.lockbox")"
       # Read-only. One recorded invoice as its buyer would check it.
       - name: An invoice of the recorded lockbox, checked as a buyer would
         run: npm run invoice -- 3
@@ -82,9 +110,22 @@ jobs:
       - name: The invoice paid through a pay-in account
         run: npm run invoice -- 7
 
-  playground:
-    name: A new lockbox on testnet, end to end
+  testnet:
+    name: On testnet, from nothing (${{ matrix.run }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # Each makes new accounts with the faucet and new contracts, checks
+        # what happens with assertions, and runs the modules the pages run.
+        #   playground  the tour, an invoice paid from its own page, and one
+        #               paid by a classic payment, the way an exchange pays
+        #   seller      the seller's desk: a lockbox from opening to close,
+        #               twenty invoices with one signature
+        #   attacks     three thefts a payer's checks must catch, carried out,
+        #               and dust sent to make calls fail that others have signed
+        #   fresh       the whole recorded story again, which writes a new record
+        run: [playground, seller, attacks, fresh]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -92,13 +133,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      # New accounts from the faucet, a new lockbox, a payment to an invoice
-      # address with nothing deployed there, a collection, a refund, a sweep.
-      # Then an invoice paid the way its own page (docs/pay.html) pays it, by
-      # a wallet with no role, and one paid by a classic payment to a pay-in
-      # account, the way an exchange pays. Last, two rigged look-alikes of
-      # such an account, one of them made by a contract that swaps its own
-      # code afterwards, which the checks must turn down. The same modules
-      # the pages run. Depends on testnet and its faucet.
-      - name: Deploy and use a lockbox from nothing
-        run: npm run playground
+      - run: npm run ${{ matrix.run }}
+      - name: The new record passes the same checks as the bundled one
+        if: matrix.run == 'fresh'
+        run: npm test && npm run demo

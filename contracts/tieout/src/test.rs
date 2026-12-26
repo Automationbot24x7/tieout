@@ -4,16 +4,20 @@
 extern crate std;
 
 mod attacks;
+mod edges;
+mod events;
 mod flows;
 mod hostile;
 mod invariant;
+mod notes;
 mod review;
+mod state;
 
 use crate::{TieOut, TieOutClient};
 use soroban_sdk::{
-    testutils::{Address as _, IssuerFlags, MuxedAddress as _},
+    testutils::{Address as _, EnvTestConfig, IssuerFlags, MuxedAddress as _},
     token::{StellarAssetClient, TokenClient},
-    Address, BytesN, Env, MuxedAddress,
+    Address, Bytes, BytesN, Env, MuxedAddress,
 };
 
 mod collector {
@@ -46,7 +50,11 @@ impl World<'_> {
     /// The same, but with authorisation enforced: tests must mock exactly the
     /// signatures a call needs.
     pub fn strict() -> Self {
-        let env = Env::default();
+        // Without this every ledger of every test, two thousand of them, is
+        // written to disk when the test is done with it.
+        let env = Env::new_with_config(EnvTestConfig {
+            capture_snapshot_at_drop: false,
+        });
         let issuer = Address::generate(&env);
         let sac = env.register_stellar_asset_contract_v2(issuer);
         // The issuer can claw back, as the issuer of a regulated asset can.
@@ -103,6 +111,41 @@ impl World<'_> {
         BytesN::from_array(&self.env, &[n; 32])
     }
 
+    /// The journal as the lockbox keeps it, after making sure that it gives
+    /// the hash: kind, reference, amount, applied and time of every entry.
+    pub fn journal(&self) -> std::vec::Vec<(u8, u64, i128, i128, u64)> {
+        let books = self.lockbox.status().books;
+        let mut hash = [0; 32];
+        let mut entries = std::vec![];
+        for page in 0.. {
+            let kept: std::vec::Vec<u8> = self.lockbox.journal(&page).iter().collect();
+            if kept.is_empty() {
+                break;
+            }
+            for entry in kept.chunks(49) {
+                let number = (entries.len() as u64 + 1).to_be_bytes();
+                let hashed = [&hash[..], &number, entry].concat();
+                hash = self
+                    .env
+                    .crypto()
+                    .sha256(&Bytes::from_slice(&self.env, &hashed))
+                    .to_array();
+                entries.push((
+                    entry[0],
+                    u64::from_be_bytes(entry[1..9].try_into().unwrap()),
+                    i128::from_be_bytes(entry[9..25].try_into().unwrap()),
+                    i128::from_be_bytes(entry[25..41].try_into().unwrap()),
+                    u64::from_be_bytes(entry[41..].try_into().unwrap()),
+                ));
+            }
+        }
+        assert_eq!(
+            (entries.len() as u64, hash),
+            (books.entries, books.journal.to_array())
+        );
+        entries
+    }
+
     /// The money rule, with nothing unbooked and no shortfall.
     pub fn assert_tied_out(&self) {
         let s = self.lockbox.status();
@@ -110,6 +153,16 @@ impl World<'_> {
         assert_eq!((s.shortfall, s.unbooked), (0, 0));
         assert_eq!(s.balance, b.applied + b.credits + b.parked + b.reserved);
     }
+}
+
+/// Runs a deployment. One that its constructor refuses ends in a panic, and
+/// the constructor's error number is read from what that says.
+pub fn deploying(deploy: impl FnOnce() -> Address) -> Result<Address, u32> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(deploy)).map_err(|panic| {
+        let said = panic.downcast::<std::string::String>().unwrap();
+        let (_, number) = said.split_once("Error(Contract, #").unwrap();
+        number.split_once(')').unwrap().0.parse().unwrap()
+    })
 }
 
 /// `who` as a call argument, muxed with `id` if given.

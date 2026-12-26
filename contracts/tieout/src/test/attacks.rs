@@ -3,10 +3,10 @@
 extern crate std;
 
 use super::{mux, World};
-use crate::Error;
+use crate::{Books, Error, Terms};
 use soroban_sdk::{
     testutils::{Address as _, MockAuth, MockAuthInvoke},
-    Address, IntoVal,
+    vec, Address, IntoVal,
 };
 
 #[test]
@@ -240,6 +240,56 @@ fn collect_many_refuses_more_than_ten_invoices() {
 }
 
 #[test]
+fn create_many_records_all_of_a_list_or_none_of_it() {
+    let w = World::new();
+    let a = Address::generate(&w.env);
+    w.lockbox.create_invoice(&5, &100, mux(&a, None));
+    let books = w.lockbox.status().books;
+    let terms = |invoice, amount, customer: &Address| Terms {
+        invoice,
+        amount,
+        customer: mux(customer, None),
+    };
+
+    // Two good invoices, then one that cannot be recorded.
+    for (bad, why) in [
+        (terms(5, 100, &a), Error::InvoiceExists),
+        (terms(1, 100, &a), Error::InvoiceExists), // twice in the same list
+        (terms(3, 0, &a), Error::InvalidAmount),
+        (terms(3, -1, &a), Error::InvalidAmount),
+        (terms(3, 100, &w.id()), Error::InvalidAddress),
+    ] {
+        let list = vec![&w.env, terms(1, 100, &a), terms(2, 100, &a), bad];
+        assert_eq!(w.lockbox.try_create_many(&list), Err(Ok(why)));
+        for n in 1..=3_u64 {
+            assert_eq!(
+                w.lockbox.try_invoice(&n),
+                Err(Ok(Error::InvoiceNotFound)),
+                "invoice {n} was recorded by a call that failed"
+            );
+        }
+    }
+
+    // Twenty are recorded in one call. Twenty-one are refused.
+    let mut list = vec![&w.env];
+    for n in 100..120_u64 {
+        list.push_back(terms(n, 100, &a));
+    }
+    assert_eq!(w.lockbox.create_many(&list).len(), 20);
+    let mut list = vec![&w.env];
+    for n in 200..221_u64 {
+        list.push_back(terms(n, 100, &a));
+    }
+    assert_eq!(w.lockbox.try_create_many(&list), Err(Ok(Error::TooMany)));
+    let books = Books {
+        invoices: 21,
+        ..books
+    };
+    let after = w.lockbox.status().books;
+    assert_eq!(after, books, "recording invoices moves no money");
+}
+
+#[test]
 fn nothing_is_released_to_an_invoice_that_owes_nothing() {
     let w = World::new();
     let c = w.funded(1_000);
@@ -311,7 +361,7 @@ fn a_clawback_is_booked_and_stops_money_leaving_until_it_is_covered() {
 
 /// Mocks a single authorisation: `who` signs `function(args)` on the lockbox,
 /// with `sub` nested beneath it.
-fn sign<'a>(
+pub fn sign<'a>(
     w: &'a World,
     who: &'a Address,
     function: &'a str,
@@ -348,6 +398,25 @@ fn only_the_seller_creates_cancels_and_closes() {
         .mock_auths(&[sign(&w, &w.seller, "create_invoice", args, &[])]);
     w.lockbox.create_invoice(&1, &100, mux(&a, None));
 
+    // The same for a list, and a signature for one list is not good for another.
+    let list = |amount| {
+        let terms = |invoice| Terms {
+            invoice,
+            amount,
+            customer: mux(&a, None),
+        };
+        vec![&w.env, terms(2), terms(3)]
+    };
+    for (who, signed) in [(&stranger, 100_i128), (&w.seller, 99)] {
+        let args = (list(signed),).into_val(&w.env);
+        w.env.mock_auths(&[sign(&w, who, "create_many", args, &[])]);
+        assert!(w.lockbox.try_create_many(&list(100)).is_err());
+    }
+    let args = (list(100),).into_val(&w.env);
+    w.env
+        .mock_auths(&[sign(&w, &w.seller, "create_many", args, &[])]);
+    assert_eq!(w.lockbox.create_many(&list(100)).len(), 2);
+
     w.env.mock_auths(&[sign(
         &w,
         &stranger,
@@ -356,6 +425,14 @@ fn only_the_seller_creates_cancels_and_closes() {
         &[],
     )]);
     assert!(w.lockbox.try_cancel_invoice(&1).is_err());
+    w.env.mock_auths(&[sign(
+        &w,
+        &w.seller,
+        "cancel_invoice",
+        (1_u64,).into_val(&w.env),
+        &[],
+    )]);
+    w.lockbox.cancel_invoice(&1);
     w.env
         .mock_auths(&[sign(&w, &stranger, "close", ().into_val(&w.env), &[])]);
     assert!(w.lockbox.try_close().is_err());
@@ -440,6 +517,18 @@ fn maker_and_checker_cannot_stand_in_for_each_other() {
         .mock_auths(&[sign(&w, &w.maker, "reject", decide_args(), &[])]);
     assert!(w.lockbox.try_reject(&ev, &0).is_err());
 
+    // Each can do its own with that one signature, and it is proposed again.
+    for (who, call) in [(&w.maker, "withdraw"), (&w.checker, "reject")] {
+        w.env.mock_auths(&[sign(&w, who, call, decide_args(), &[])]);
+        match call {
+            "withdraw" => w.lockbox.withdraw(&ev, &0),
+            _ => w.lockbox.reject(&ev, &0),
+        };
+        w.env
+            .mock_auths(&[sign(&w, &w.maker, "propose", propose_args(), &[])]);
+        w.lockbox.propose(&ev, &0, &4, &250);
+    }
+
     w.env
         .mock_auths(&[sign(&w, &w.checker, "approve", approve_args(), &[])]);
     // A signature over one invoice and amount approves nothing else.
@@ -457,7 +546,7 @@ fn one_key_cannot_be_both_maker_and_checker() {
         .env
         .deployer()
         .upload_contract_wasm(super::collector::WASM);
-    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+    let result = super::deploying(|| {
         w.env.register(
             TieOut,
             (
@@ -469,8 +558,8 @@ fn one_key_cannot_be_both_maker_and_checker() {
                 hash,
             ),
         )
-    }));
-    assert!(result.is_err());
+    });
+    assert_eq!(result, Err(Error::InvalidAddress as u32));
 }
 
 #[test]

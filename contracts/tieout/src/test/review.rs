@@ -1,19 +1,14 @@
 //! One test for each thing the second independent review found (see
-//! `docs/DESIGN.md`), so that none of them can come back unnoticed.
+//! `docs/REVIEWS.md`), so that none of them can come back unnoticed.
 
 extern crate std;
 
 use super::{mux, World};
-use crate::{Error, InvoiceStatus, TieOut};
+use crate::{Error, InvoiceStatus, Terms, TieOut, DAY, KEEP};
 use soroban_sdk::{
-    testutils::{
-        storage::{Instance as _, Persistent as _},
-        Address as _, Deployer as _, Ledger as _,
-    },
+    testutils::{storage::Persistent as _, Address as _, Deployer as _, Ledger as _},
     vec, Address, Vec,
 };
-
-const DAY: u32 = 17_280;
 
 #[test]
 fn the_checker_approves_exactly_the_proposal_it_looked_at() {
@@ -279,20 +274,24 @@ fn no_party_and_no_token_can_be_the_lockbox_itself() {
             checker.clone(),
             hash.clone(),
         );
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            w.env.register_at(&id, TieOut, args)
-        }))
-        .is_ok()
+        super::deploying(|| w.env.register_at(&id, TieOut, args))
     };
     let token = &w.token.address;
 
-    assert!(!attempt(&id, &fresh(), token, &fresh(), &fresh()));
-    assert!(!attempt(&fresh(), &id, token, &fresh(), &fresh()));
-    assert!(!attempt(&fresh(), &fresh(), &id, &fresh(), &fresh()));
-    assert!(!attempt(&fresh(), &fresh(), token, &id, &fresh()));
-    assert!(!attempt(&fresh(), &fresh(), token, &fresh(), &id));
+    let refused = Err(Error::InvalidAddress as u32);
+    assert_eq!(attempt(&id, &fresh(), token, &fresh(), &fresh()), refused);
+    assert_eq!(attempt(&fresh(), &id, token, &fresh(), &fresh()), refused);
+    assert_eq!(
+        attempt(&fresh(), &fresh(), &id, &fresh(), &fresh()),
+        refused
+    );
+    assert_eq!(attempt(&fresh(), &fresh(), token, &id, &fresh()), refused);
+    assert_eq!(attempt(&fresh(), &fresh(), token, &fresh(), &id), refused);
     // The same arguments with nothing pointing at the lockbox are accepted.
-    assert!(attempt(&fresh(), &fresh(), token, &fresh(), &fresh()));
+    assert_eq!(
+        attempt(&fresh(), &fresh(), token, &fresh(), &fresh()),
+        Ok(id.clone())
+    );
 }
 
 #[test]
@@ -386,6 +385,33 @@ fn ten_first_time_collections_fit_one_transaction() {
     w.assert_tied_out();
 }
 
+/// The most `create_many` accepts, with every field at its largest, measured
+/// against the network's limits for one transaction. `npm run seller` does
+/// the same thing in one real testnet transaction.
+#[test]
+fn twenty_invoices_are_recorded_in_one_transaction() {
+    let w = World::new();
+    let a = Address::generate(&w.env);
+    let mut list: Vec<Terms> = Vec::new(&w.env);
+    for n in 0..20_u64 {
+        list.push_back(Terms {
+            invoice: u64::MAX - n,
+            amount: i128::MAX,
+            customer: mux(&a, Some(u64::MAX - n)),
+        });
+    }
+
+    assert_eq!(w.lockbox.create_many(&list).len(), 20);
+
+    let used = w.env.cost_estimate().resources();
+    // Limits per transaction on Stellar: 16,384 bytes of events, and at
+    // least 50 entries and 129 KB written. Each invoice publishes one event.
+    assert!(used.contract_events_size_bytes < 10_000, "{used:?}");
+    assert!(used.write_entries <= 25, "{used:?}");
+    assert!(used.write_bytes < 30_000, "{used:?}");
+    assert!(used.instructions < 50_000_000, "{used:?}");
+}
+
 #[test]
 fn every_call_tops_up_the_lifetime_of_what_it_touches() {
     let w = World::new();
@@ -394,36 +420,101 @@ fn every_call_tops_up_the_lifetime_of_what_it_touches() {
     w.token.transfer(&a, &address, &100);
     w.lockbox.collect(&1);
     let id = w.id();
-    let instance = || {
-        w.env
-            .as_contract(&id, || w.env.storage().instance().get_ttl())
-    };
-    let invoice = || {
-        w.env.as_contract(&id, || {
-            w.env
-                .storage()
-                .persistent()
-                .get_ttl(&crate::Key::Invoice(1))
-        })
-    };
     let collector = || w.env.deployer().get_contract_instance_ttl(&address);
-    assert_eq!(
-        (instance(), invoice(), collector()),
-        (30 * DAY, 30 * DAY, 30 * DAY)
-    );
+    // The list of invoices, one of them, a receipt and the proposals.
+    w.token.transfer(&a, w.id(), &50);
+    w.lockbox.propose(&w.evidence(1), &0, &1, &10);
+    let kept = |key: crate::Key| {
+        w.env
+            .as_contract(&id, || w.env.storage().persistent().get_ttl(&key))
+    };
+    let records = || {
+        use crate::Key::*;
+        [Invoices(0), Invoice(1), Receipt(1), Proposals].map(kept)
+    };
+    assert_eq!((collector(), records()), (KEEP, [KEEP; 4]));
 
     // Twenty days pass with no call.
     w.env.ledger().with_mut(|l| l.sequence_number += 20 * DAY);
-    assert_eq!(
-        (instance(), invoice(), collector()),
-        (10 * DAY, 10 * DAY, 10 * DAY)
-    );
+    let left = 10 * DAY;
+    assert_eq!((collector(), records()), (left, [left; 4]));
 
-    // A second payment to the same invoice address tops all three back up.
+    // A second payment to the same address tops up the collector there and
+    // the invoice. What that call has no use for stays as it was.
     w.token.transfer(&a, &address, &5);
     w.lockbox.collect(&1);
-    assert_eq!(
-        (instance(), invoice(), collector()),
-        (30 * DAY, 30 * DAY, 30 * DAY)
-    );
+    assert_eq!((collector(), records()), (KEEP, [left, KEEP, left, left]));
+    w.lockbox.create_invoice(&2, &100, mux(&a, None));
+    w.lockbox.reject(&w.evidence(1), &0);
+    w.lockbox.refund(&w.seller, &2, &1, &5, mux(&a, None));
+    assert_eq!(records(), [KEEP, KEEP, left, KEEP]);
+    assert_eq!(kept(crate::Key::Receipt(2)), KEEP);
+}
+
+/// A call is prepared by a trial run, which finds out what it reads and
+/// writes, and the network turns it down if it then needs more than that. The
+/// SDK's test ledger does not, so this compares what each call wrote with and
+/// without a stranger's dust, booked by the call itself or just before it.
+#[test]
+fn nothing_booked_in_between_makes_a_call_write_more_than_it_declared() {
+    type Call = fn(&World, &Address);
+    let calls: [(&str, Call); 13] = [
+        ("create_invoice", |w, a| {
+            w.lockbox.create_invoice(&3, &100, mux(a, None));
+        }),
+        ("cancel_invoice", |w, _| w.lockbox.cancel_invoice(&2)),
+        ("credit_note, of what is owed", |w, _| {
+            w.lockbox.credit_note(&2, &10, &0);
+        }),
+        ("credit_note, of what was paid", |w, _| {
+            w.lockbox.credit_note(&1, &10, &10);
+        }),
+        ("pay", |w, a| {
+            w.lockbox.pay(a, &2, &10, &None);
+        }),
+        ("collect", |w, _| {
+            w.lockbox.collect(&1);
+        }),
+        ("sweep", |w, _| {
+            w.lockbox.sweep();
+        }),
+        ("refund", |w, a| {
+            w.lockbox.refund(a, &1, &1, &10, mux(a, None));
+        }),
+        ("propose", |w, _| {
+            w.lockbox.propose(&w.evidence(2), &0, &2, &10);
+        }),
+        ("approve", |w, _| {
+            w.lockbox.approve(&w.evidence(1), &0, &2, &10);
+        }),
+        ("reject", |w, _| w.lockbox.reject(&w.evidence(1), &0)),
+        ("withdraw", |w, _| w.lockbox.withdraw(&w.evidence(1), &0)),
+        ("close", |w, _| {
+            w.lockbox.reject(&w.evidence(1), &0);
+            w.lockbox.close();
+        }),
+    ];
+    let written = |call: Call, dust: i128, booked: bool| {
+        let w = World::new();
+        let a = w.funded(1_000);
+        w.asset.mint(&w.seller, &100);
+        let address = w.lockbox.create_invoice(&1, &100, mux(&a, None));
+        w.lockbox.create_invoice(&2, &100, mux(&a, None));
+        w.lockbox.pay(&a, &1, &130, &None);
+        w.token.transfer(&a, &address, &5);
+        w.token.transfer(&a, w.id(), &50);
+        w.lockbox.propose(&w.evidence(1), &0, &2, &10);
+        w.asset.mint(&w.id(), &dust);
+        if booked {
+            w.lockbox.park();
+        }
+        call(&w, &a);
+        let used = w.env.cost_estimate().resources();
+        (used.write_entries, used.write_bytes)
+    };
+    for (name, call) in calls {
+        let usual = written(call, 0, false);
+        assert_eq!(written(call, 1, false), usual, "{name}, booking dust");
+        assert_eq!(written(call, 1, true), usual, "{name}, after dust");
+    }
 }

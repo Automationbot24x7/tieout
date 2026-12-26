@@ -1,0 +1,900 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Seller's desk · TieOut</title>
+<meta name="description" content="Open a TieOut lockbox on Stellar testnet and run it: record invoices, book what arrives, refund, release, close the month.">
+<link rel="stylesheet" href="./app.css">
+</head>
+<body>
+<main>
+  <header class="mast">
+    <a class="brand" href="./">Tie<i>Out</i></a>
+    <nav>
+      <a href="./desk.html">Seller's desk</a>
+      <a href="./#limits">Limits</a>
+    </nav>
+  </header>
+
+  <p id="loading" class="busy"><span class="spin"></span><span>Loading…</span></p>
+  <div id="fatal" class="oops" role="alert" hidden></div>
+
+  <!-- before there is a lockbox -->
+  <div id="opening" hidden>
+    <h1 class="page-title">Open a lockbox</h1>
+    <p class="lede">A lockbox is a contract that takes payments for your invoices. Each invoice gets an address of its own, so money that arrives there is matched to it with nobody reading anything. What is applied can only go to one treasury, and what is overpaid can only go back to the customer.</p>
+    <div class="grid">
+      <form id="open-form" class="panel fields">
+        <h2>What it is for</h2>
+        <p class="soft">None of this can be changed later, by you or by anyone. That is what your customers rely on.</p>
+        <fieldset>
+          <legend>Currency</legend>
+          <label class="choice"><input type="radio" name="currency" value="XLM" checked> <span><b>XLM</b> The easiest to try: test wallets have it already.</span></label>
+          <label class="choice"><input type="radio" name="currency" value="USDC"> <span><b>USDC</b> Circle's dollar, on testnet.</span></label>
+          <label class="choice"><input type="radio" name="currency" value="other"> <span><b>Another Stellar asset</b></span></label>
+          <input id="o-asset" placeholder="CODE:ISSUER" aria-label="The asset, as CODE:ISSUER" autocomplete="off" spellcheck="false" hidden>
+          <p class="soft small-print" id="o-rules" role="status"></p>
+        </fieldset>
+        <label for="o-treasury">Treasury: where the money you have earned is sent</label>
+        <input id="o-treasury" required autocomplete="off" spellcheck="false" placeholder="G… or C…">
+        <label for="o-checker">Second person: must agree before money nobody can explain is released</label>
+        <input id="o-checker" required autocomplete="off" spellcheck="false" placeholder="G… or C…, not your own address">
+        <div class="row"><button class="go" id="o-go">Open the lockbox</button></div>
+        <p class="soft small-print">Costs about 1 XLM in network fees (0.7 to 1.3 in December 2026), nearly all of it rent: it keeps the lockbox on the network for 120 days.</p>
+      </form>
+      <div>
+        <div class="panel" id="who-opens"></div>
+        <form id="goto-form" class="panel fields">
+          <h2>Have one already?</h2>
+          <div id="known"></div>
+          <label for="g-lockbox">Lockbox address, or a link to its desk</label>
+          <input id="g-lockbox" required autocomplete="off" spellcheck="false" placeholder="C…">
+          <div class="row"><button class="quiet">Go to its desk</button></div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- a lockbox -->
+  <div id="desk" hidden>
+    <h1 class="page-title" id="d-title" tabindex="-1"></h1>
+    <p class="soft" id="d-line"></p>
+    <div id="alerts"></div>
+    <div class="tiles" id="tiles"></div>
+    <div class="row" id="money-actions"></div>
+    <p class="soft small-print" id="tie-line"></p>
+
+    <div class="grid wide">
+      <div>
+        <section class="panel">
+          <h2>Invoices</h2>
+          <div id="invoices"></div>
+        </section>
+        <section class="panel" id="credits" hidden></section>
+        <section class="panel" id="strays" hidden></section>
+        <section class="panel" id="books"></section>
+      </div>
+      <aside>
+        <div class="panel" id="who"></div>
+        <form class="panel fields" id="new-form">
+          <h2>New invoice</h2>
+          <div class="pair">
+            <div><label for="n-number">Number</label><input id="n-number" required inputmode="numeric" autocomplete="off"></div>
+            <div><label for="n-amount">Amount <span id="n-symbol"></span></label><input id="n-amount" required inputmode="decimal" autocomplete="off"></div>
+          </div>
+          <label for="n-customer">Customer: their address, where any overpayment goes back to</label>
+          <input id="n-customer" required autocomplete="off" spellcheck="false" list="n-names" placeholder="G… or C…">
+          <datalist id="n-names"></datalist>
+          <p class="soft small-print">One of their own. An address an exchange gave them is shared with its other customers, and a refund sent there can be lost. Put a name before it, as in “Acme Ltd G…”, and from then on the name will do. Names stay in this browser.</p>
+          <label for="n-note">Note for the link, not on chain</label>
+          <input id="n-note" maxlength="140" autocomplete="off" placeholder="October retainer">
+          <div class="row"><button class="go">Record it</button></div>
+        </form>
+        <details class="panel fields" id="many">
+          <summary>Many at once, from a spreadsheet or your accounting program</summary>
+          <p class="soft">Paste the rows: number, amount, customer, and a note if you like. Or the list of invoices your accounting program exports, as it is, with its headings. Up to twenty are recorded with one signature.</p>
+          <textarea id="m-text" rows="6" spellcheck="false" aria-label="Invoices, one a line" placeholder="INV-0042&#9;1,250.00&#9;Acme Ltd G…&#9;October retainer"></textarea>
+          <div class="row"><input type="file" id="m-file" accept=".csv,.tsv,.txt,text/csv" aria-label="A file with invoices"><span id="m-example"></span></div>
+          <div id="m-preview" role="status"></div>
+        </details>
+        <details class="panel fields" id="less">
+          <summary>Credit note: take something off an invoice</summary>
+          <p class="soft">For goods that came back, or a price that was wrong. What is still owed shrinks first. What had been paid already your wallet pays back: it is then owed to the invoice's customer, and to nobody else.</p>
+          <div class="pair">
+            <div><label for="c-number">Invoice</label><input id="c-number" inputmode="numeric" autocomplete="off"></div>
+            <div><label for="c-amount">Take off <span id="c-symbol"></span></label><input id="c-amount" inputmode="decimal" autocomplete="off"></div>
+          </div>
+          <div id="c-preview" role="status"></div>
+        </details>
+        <details class="panel fields" id="wrong">
+          <summary>The wrong currency was sent</summary>
+          <p class="soft">It pays nothing, and it is not lost. From an invoice's address it can only go back to that invoice's customer, and from the lockbox itself only to the treasury.</p>
+          <div class="pair">
+            <div><label for="w-number">Sent to invoice</label><input id="w-number" inputmode="numeric" autocomplete="off" placeholder="or the lockbox"></div>
+            <div><label for="w-asset">Currency</label><input id="w-asset" autocomplete="off" spellcheck="false" placeholder="XLM or CODE:ISSUER"></div>
+          </div>
+          <div id="w-found" role="status"></div>
+        </details>
+        <section class="panel">
+          <h2>Done from this tab</h2>
+          <ol class="log" id="log" aria-live="polite"></ol>
+          <p class="soft" id="log-empty">Nothing yet. Each step here is one transaction, signed by a wallet and listed with a link to it.</p>
+        </section>
+      </aside>
+    </div>
+  </div>
+
+  <div id="bar" class="bar" role="status" hidden></div>
+  <footer>TieOut is a hackathon project on Stellar testnet. Test money only, not audited. <a href="./">How it works, and the recorded run</a>.</footer>
+</main>
+
+<script>
+  // Module scripts do not run from a file opened off the disk, which would leave the spinner turning for ever.
+  if (location.protocol === "file:") {
+    document.getElementById("loading").hidden = true;
+    const box = document.getElementById("fatal");
+    box.hidden = false;
+    box.textContent = "This page has to be served, not opened as a file. From the repository run: npm run serve, then open http://127.0.0.1:4173/desk.html";
+  }
+</script>
+<script type="module">
+import { USDC } from "./currency.js";
+import { MAX_RECORDS, arrived, createSellerDesk, creditNote, suggest, worthCollecting } from "./desk.js";
+import { MAX_NUMBER, createInvoiceDesk, explain, isNumber, withNumber } from "./invoice.js";
+import { journalCsv } from "./journal.js";
+import { createPayIn, when } from "./payin.js";
+import { amountOf, amountText, csv, customerOf, hasSecret, invoicesText, isCustomer, parseInvoices, statementCsv, textOf } from "./sheet.js";
+import { fromUnits } from "./base.js";
+import { $, checkList, dear, download, el, fill, flash, haveTestWallets, inBrowser, insist, keepingPlace, link, loadSdk, loadWasm, publishedGateway, redrawn, short, testWallets, tooSoon, varial } from "./ui.js";
+
+const params = new URLSearchParams(location.search);
+/** The test wallets, by number: the seller, the second person, a customer. */
+const TESTERS = [1, 2, 3];
+
+let S, desk, office, payin = null, wallets = [], busy = false;
+// The lockbox shown: the calls on it, what it holds as last read, and the checks on its code.
+let box = null, now = null, proof = { checks: [], made: null, until: 0 };
+// How long a ledger takes, in milliseconds, for turning one that is still to come into a date.
+let pace = 5000;
+
+const money = (n) => `${fromUnits(n)} ${now.token.symbol}`;
+/** The day a ledger still to come closes, about. */
+const dayOf = (ledger) => when(new Date(Date.now() + (ledger - now.ledger) * pace)).slice(0, 10);
+const isAddress = (a) => S.StrKey.isValidEd25519PublicKey(a) || S.StrKey.isValidContract(a);
+const place = (address) => link(address.startsWith("C") ? "contract" : "account", address);
+/** A customer in a table: the name they have here, if any, their address, and their number if they share it. */
+const customerCell = (address, id, who) => el("td", {}, who ? el("b", { text: who }) : place(address), who ? el("small", {}, place(address)) : null,
+  id === null ? null : el("small", { text: `customer number ${id}` }));
+/** What a seller calls an invoice, if not by its number, and the note about it. */
+const about = ({ label, note }) => [label, note].filter(Boolean).join(": ");
+
+// ---- wallets ----------------------------------------------------------------------
+
+/** Who may do what anyone may: whichever wallet is connected. */
+const ANYONE = null;
+/** The connected wallet with this address, or, for something anyone may do, the first one there is. */
+const wallet = (address) => wallets.find((w) => !address || w.address === address);
+/** A name for an address, if it is one of the parties to this lockbox. */
+function partyOf(address) {
+  const { seller, maker, checker, treasury } = now.config;
+  return [[seller, "the seller"], [maker, "the maker"], [checker, "the second person"], [treasury, "the treasury"],
+    ...(now.invoices.some((i) => i.customer === address) ? [[address, "a customer"]] : [])]
+    .filter(([a]) => a === address).map(([, name]) => name).filter((name, i, all) => name !== "the maker" || !all.includes("the seller")).join(" and ");
+}
+
+async function useTestWallets(tell) {
+  tell("Making three test accounts and asking the testnet faucet to fund them");
+  wallets = await testWallets(S, desk, TESTERS);
+}
+function drawWho(panel) {
+  const connect = el("div", { class: "row" },
+    button("Use test wallets", now ? "go" : "quiet", useTestWallets),
+    button("Connect Varial (Freighter)", "quiet", async () => { wallets = [await varial(desk.passphrase)]; }));
+  if (wallets.length === 0) {
+    return fill(panel, el("h2", { text: "Who are you?" }),
+      el("p", { class: "soft", text: "Varial signs with your own testnet account. Test wallets are three accounts made here, funded by the testnet faucet and kept in this browser: one to be the seller, one the second person and one a customer, so that you can try every part." }), connect);
+  }
+  const role = (address, i) => (now ? partyOf(address) || "no part in this lockbox" : ["will be the seller", "the second person", "a customer"][i]);
+  fill(panel, el("h2", { text: wallets.length > 1 ? "Your test wallets" : "Your wallet" }),
+    ...wallets.map((w, i) => el("div", { class: "wallet" }, el("b", { text: w.name }), el("small", { text: role(w.address, i) }), link("account", w.address, w.address))),
+    el("div", { class: "row" }, button(wallets.length > 1 ? "Use Varial instead" : "Use another wallet", "quiet small", async () => { wallets = []; })));
+}
+
+// ---- doing things -------------------------------------------------------------------
+
+/**
+ * A button that does one thing at a time. With `by`, only the wallet with
+ * that address can: without it the button says who. What cannot be undone
+ * has `sure`, a question the button asks before a second press does it.
+ */
+function button(label, kind, action, by = undefined, sure = null) {
+  const able = by === undefined || wallet(by);
+  const b = el("button", { type: "button", class: kind, text: label, ...(able ? {} : { disabled: "", title: `Only ${by ? `${partyOf(by)}, ${by},` : "a connected wallet"} can do this` }) });
+  let first = 0;
+  b.addEventListener("click", () => {
+    if (tooSoon(b)) return;
+    if (sure && b.textContent !== sure) {
+      first = Date.now();
+      return flash(b, sure, 6000);
+    }
+    // The other half of a double click is no answer.
+    if (Date.now() - first > 500) run(label, action);
+  });
+  return b;
+}
+
+/** What went wrong, for a person. An error number means something else in each contract. */
+const reason = (err) => explain(err, { token: now?.token.contract, gateway: payin?.gateway });
+const say = (text) => fill($("bar"), el("span", { class: "spin" }), el("span", { text: `${text}…` }));
+async function run(what, action) {
+  if (busy) return;
+  busy = true;
+  document.body.classList.add("working");
+  $("bar").hidden = false;
+  $("bar").className = "bar";
+  say(what);
+  try {
+    const result = await action(say);
+    if (box) await look().catch((err) => console.warn("done, but the lockbox was not read again:", err));
+    // What is said of it may depend on how things stand now.
+    const said = typeof result === "function" ? result() : result;
+    if (typeof said === "string") fill($("bar"), el("span", { text: said }), closer());
+    else $("bar").hidden = true;
+  } catch (err) {
+    console.warn(err);
+    $("bar").className = "bar bad";
+    fill($("bar"), el("span", { text: reason(err) }), closer());
+    // Whatever went wrong, the lockbox may have changed under this page.
+    if (box) await look().catch(() => {});
+  }
+  busy = false;
+  document.body.classList.remove("working");
+  draw();
+  keepUp();
+}
+/** A button that changes only what this page shows. */
+function here(label, action) {
+  const b = el("button", { type: "button", class: "quiet small", text: label });
+  b.addEventListener("click", () => tooSoon(b) || action(b));
+  return b;
+}
+const closer = () => here("Close", () => ($("bar").hidden = true));
+
+/** Has a wallet sign what was prepared, sends it, and lists it. `what` says it in the past tense, or is given what the call returned and does. */
+async function send(who, what, prepared) {
+  const xdr = await prepared;
+  say(`Waiting for ${who.name} to sign. The network fee is at most ${fromUnits(desk.feeOf(xdr))} XLM`);
+  const signed = await who.sign(xdr);
+  say("Waiting for testnet");
+  const sent = await desk.submit(signed);
+  since = Math.max(since, sent.ledger);
+  listed(typeof what === "function" ? what(sent.value) : what, sent.hash);
+  return sent;
+}
+/** Adds a transaction to the list of what was done from this tab. */
+function listed(what, hash) {
+  $("log-empty").hidden = true;
+  $("log").prepend(el("li", {}, el("span", { text: what }), link("tx", hash, "view")));
+}
+
+// ---- opening a lockbox -----------------------------------------------------------------
+
+const chosen = () => $("open-form").elements.currency.value;
+let asked = 0;
+async function currency() {
+  const kind = chosen();
+  return office.currency(kind === "XLM" ? "XLM" : kind === "USDC" ? USDC : $("o-asset").value);
+}
+/** What the issuer of a currency can do to those who hold it, today and later. */
+function rulesOf({ issuer, rules }) {
+  if (!issuer) return "Nobody can freeze it or take it back.";
+  if (rules.approvesHolders) return "Its issuer approves each holder, and every invoice's address would be a new one. A lockbox does not work with it.";
+  const today = rules.canTakeBack ? "Its issuer can take it back from anyone, a lockbox included. If that happens the lockbox shows it, and nothing leaves until it is covered."
+    : rules.canFreeze ? "Its issuer can freeze what anyone holds, a lockbox included."
+      : rules.fixed ? "Its issuer cannot freeze it or take it back, and has given up the power to change that." : "Its issuer does not freeze it or take it back today.";
+  const later = rules.fixed || rules.canTakeBack ? "" : ` It can give itself the power to ${rules.canFreeze ? "take it back" : "do both"} at any time.`;
+  return `Issued by ${issuer}. ${today}${later}`;
+}
+async function drawRules() {
+  $("o-asset").hidden = chosen() !== "other";
+  const mine = ++asked, line = $("o-rules");
+  line.textContent = "";
+  if (chosen() === "other" && !$("o-asset").value.trim()) return;
+  const text = await currency().then(rulesOf, reason);
+  if (mine === asked) line.textContent = text;
+}
+
+/** The lockboxes opened in this browser, newest first. */
+const opened = () => inBrowser.get("tieout:desks", []).filter((k) => /^C[A-Z2-7]{55}$/.test(k?.lockbox));
+const remember = (list) => inBrowser.set("tieout:desks", list.slice(0, 12));
+
+async function openLockbox(tell) {
+  if (wallets.length === 0) {
+    await useTestWallets(tell);
+    drawOpening();
+  }
+  const [seller] = wallets;
+  const treasury = $("o-treasury").value.trim(), checker = $("o-checker").value.trim();
+  if (!isAddress(treasury)) throw new Error("The treasury is not a Stellar address.");
+  if (!isAddress(checker)) throw new Error("The second person is not a Stellar address.");
+  const c = await currency();
+  if (c.rules.approvesHolders) throw new Error("That currency's issuer approves each holder, so invoices in it could not be paid at an address of their own.");
+  if (!(await desk.wallet(seller.address, { token: c })).exists) {
+    tell("Asking the testnet faucet to create your account");
+    await desk.fund(seller.address);
+  }
+  // The treasury is fixed for good, so whether it can be paid, and any amount, is worth knowing now.
+  let why = await office.cannotReceive(treasury, c);
+  if (why && wallet(treasury)) {
+    tell(`Letting the treasury hold ${c.symbol}`);
+    await send(wallet(treasury), `Trustline for ${c.symbol}`, office.trust(treasury, c));
+    why = await office.cannotReceive(treasury, c);
+  }
+  if (why) throw new Error(`The treasury ${why}, so it could not be paid. It cannot be changed once the lockbox is open.`);
+  if (!c.deployed) {
+    tell(`Putting ${c.symbol}'s contract on the network`);
+    await send(seller, `Contract for ${c.symbol}`, office.addCurrency(seller.address, c));
+  }
+  for (const name of await office.missingCode()) {
+    tell("Putting the contract code on the network");
+    await send(seller, `Code of the ${name === "tieout" ? "lockbox" : name}`, office.upload(seller.address, name));
+  }
+  tell("Preparing the lockbox");
+  // If the answer to an opening is lost, its lockbox may be there all the same. Asked for again, it is that one.
+  const terms = [seller.address, treasury, checker, c.contract].join();
+  const lost = opened().find((k) => k.unanswered === terms);
+  const there = lost && await office.exists(lost.lockbox);
+  let lockbox = lost?.lockbox, hash;
+  if (!there) {
+    const made = await office.open(seller.address, { treasury, currency: c, checker });
+    lockbox = made.lockbox;
+    remember([{ lockbox, symbol: c.symbol, opened: new Date().toISOString(), unanswered: terms }, ...opened().filter((k) => k.unanswered !== terms)]);
+    try {
+      ({ hash } = await send(seller, "Opened the lockbox", made.xdr));
+    } catch (err) {
+      // Turned down, or never signed: then there is nothing to remember.
+      if ((await office.exists(lockbox).catch(() => null)) === false) remember(opened().filter((k) => k.lockbox !== lockbox));
+      throw err;
+    }
+  }
+  remember(opened().map((k) => (k.lockbox === lockbox ? { ...k, unanswered: undefined } : k)));
+  history.pushState(null, "", `?${new URLSearchParams({ lockbox, ...(hash ? { made: hash } : {}) })}`);
+  await enter(lockbox, hash).catch((err) => {
+    throw new Error(`The lockbox is open, and could not be read yet: ${reason(err)} Do not open another. Load this page again in a moment.`);
+  });
+  $("d-title").focus({ preventScroll: true });
+  return there ? "This lockbox had been opened after all: the answer was lost on its way." : undefined;
+}
+
+function drawOpening() {
+  drawWho($("who-opens"));
+  // Fill in what can be filled in, and leave alone what somebody typed.
+  const offer = (input, address) => {
+    if (!input.value || input.value === input.dataset.suggested) input.value = input.dataset.suggested = address ?? "";
+  };
+  $("o-go").textContent = wallets.length ? "Open the lockbox" : "Open one with test wallets";
+  // Those bring both addresses along.
+  for (const id of ["o-treasury", "o-checker"]) $(id).required = wallets.length > 0;
+  offer($("o-treasury"), wallets[0]?.address);
+  offer($("o-checker"), wallets[1]?.address);
+  fill($("known"), ...opened().map((k) => el("p", {}, el("a", { href: `?lockbox=${k.lockbox}`, class: "mono", text: short(k.lockbox) }),
+    ` ${k.symbol}, ${String(k.opened).slice(0, 10)}${k.unanswered ? ". Whether it was opened is not known: look before opening another" : ""}`)));
+}
+
+// ---- the desk ------------------------------------------------------------------------------
+
+/** This desk's own address, naming the transaction that created the lockbox so that nobody has to search for it. */
+const deskLink = () => new URL(`?${new URLSearchParams({ lockbox: box.lockbox, ...(proof.made ? { made: proof.made } : {}) })}`, location.href).href;
+/** An invoice's own page, as its customer sees it. */
+function payLink(inv) {
+  const url = new URL("./pay.html", location.href);
+  url.search = new URLSearchParams({
+    lockbox: box.lockbox, invoice: inv.number, ...(proof.made ? { made: proof.made } : {}), ...(inv.payin ? { payin: inv.payin } : {}), ...(about(inv) ? { for: about(inv) } : {}),
+  });
+  return url.href;
+}
+const copier = (label, text) => here(label, (b) => navigator.clipboard.writeText(text).then(() => flash(b, "Copied"), () => flash(b, "Could not copy")));
+const row = (cells, tag = "td") => el("tr", {}, ...cells.map((c) => (c?.tagName === tag.toUpperCase() ? c : el(tag, {}, c))));
+/** A heading that starts with # stands over numbers. */
+const table = (heads, rows) => el("div", { class: "scroll" }, el("table", {},
+  el("thead", {}, row(heads.map((h) => (h.startsWith("#") ? el("th", { class: "num", text: h.slice(1) }) : h)), "th")), el("tbody", {}, ...rows)));
+const amountCell = (n) => el("td", { class: "num", text: fromUnits(n) });
+
+function drawTop() {
+  const { config, token, books: b } = now;
+  $("d-title").textContent = `Lockbox in ${token.symbol}`;
+  fill($("d-line"), link("contract", box.lockbox, box.lockbox), " ", copier("Copy a link to this desk", deskLink()),
+    el("br"), "Pays only into the treasury ", place(config.treasury), ". Everything here is public on the network: anyone with the address can see it. Your customers' names, your own invoice numbers and your notes are not: they stay in this browser, and the numbers and notes go into the links you copy.");
+
+  const bad = proof.checks.find((c) => c.pass === false), unsure = proof.checks.find((c) => c.pass === null);
+  // What is on the button is what it does, whatever has happened since.
+  const taken = now.shortfall;
+  fill($("alerts"),
+    now.ledger < since ? el("div", { class: "heads-up", role: "status", text: "The server this page asks is behind. What was just done from here is not in these figures yet." }) : null,
+    taken > 0n ? el("div", { class: "oops", role: "alert" }, `The issuer of ${token.symbol} took ${money(taken)} out of this lockbox. Nothing can leave it until somebody puts that back. `,
+      button(`Put back ${money(taken)}`, "quiet small", () => send(wallet(), (n) => `Put back ${money(n)}`, box.cover(wallet().address, taken)).then((sent) => `${money(sent.value)} is back.`), ANYONE)) : null,
+    now.frozen ? el("div", { class: "oops", role: "alert", text: `The issuer of ${token.symbol} has frozen this lockbox. Nothing can come in or go out until it lifts that.` }) : null,
+    bad ? el("div", { class: "oops", role: "alert", text: `${bad.title}: no. ${bad.detail}` }) : null,
+    unsure ? el("div", { class: "heads-up", text: `${unsure.title}: ${unsure.detail} Until this can be shown, your invoices' pages do not say where to pay.` }) : null,
+    now.stuck ? el("div", { class: "heads-up", text: `The treasury ${now.stuck}. So what is applied stays in the lockbox, where it is safe, until the treasury can take it.` }) : null,
+    inBrowser.keeps() ? null : el("div", { class: "heads-up", text: "This browser does not let the page keep anything. Your notes are gone when you close it. All the rest is on the network." }));
+
+  const arriving = now.waiting + now.inLanes, worth = now.invoices.filter(worthCollecting);
+  const tile = (label, n, hint) => el("div", { class: "tile" }, el("span", { text: label }), el("b", { text: fromUnits(n) }), el("small", { text: hint }));
+  fill($("tiles"),
+    tile("Arrived, not booked", arriving, "at your invoices' addresses"),
+    tile("Applied to invoices", b.applied, "ready for the treasury"),
+    tile("Owed back", b.credits, "to your customers"),
+    tile("Unexplained", now.unplaced, "sent with no invoice"),
+    tile("In the treasury", b.swept, "sent there so far"));
+  fill($("money-actions"),
+    worth.length ? button(`Collect ${money(worth.reduce((sum, i) => sum + arrived(i), 0n))}`, "go", () => collect(worth), ANYONE) : null,
+    b.applied > 0n && !now.stuck ? button(`Send ${money(b.applied)} to the treasury`, worth.length ? "quiet" : "go", async () => {
+      const sent = await send(wallet(), (n) => `Sent ${money(n)} to the treasury`, box.sweep(wallet().address));
+      return `${money(sent.value)} is in the treasury.`;
+    }, ANYONE) : null);
+  fill($("tie-line"), el("span", { class: `tag ${now.ties ? "ok" : "no"}`, text: now.ties ? "ties out" : "does not tie out" }),
+    ` The lockbox holds ${money(now.balance)}: ${fromUnits(b.applied)} applied + ${fromUnits(b.credits)} owed back + ${fromUnits(b.parked + b.reserved)} unexplained${
+      now.unbooked > 0n ? ` + ${fromUnits(now.unbooked)} not booked yet` : ""}${now.shortfall > 0n ? ` − ${fromUnits(now.shortfall)} taken by the issuer` : ""}. `,
+    // Two sums made separately: the contract keeps one, and this page adds up the other from the records of each invoice and receipt.
+    now.ties ? (now.filed.length === 0 ? "" : `Added up one by one, what the invoices were paid and what the ${now.filed.length > 1 ? `${now.filed.length} receipts still owe` : "receipt still owes"} back come to the same as the books.`)
+      : `Added up one by one, the invoices were paid ${fromUnits(now.paid)}, where the books say ${fromUnits(b.applied + b.swept - b.given_back)}; and ${fromUnits(now.owed)} is owed back, where they say ${fromUnits(b.credits)}. Do not go by these figures. If this stays when you load the page again, something is wrong with it or with the server it asks.`);
+}
+
+/** Books what has come for these invoices, pay-in accounts included. */
+async function collect(invoices) {
+  const who = wallet();
+  return `Collected and booked.${left(await box.book(who.address, invoices, { payin, act: (what, xdr) => send(who, what, xdr) }))}`;
+}
+const left = (reasons) => (reasons.length ? ` What is in ${reasons.length > 1 ? `${reasons.length} pay-in accounts` : "one pay-in account"} could not be passed on: ${reason(reasons[0])}` : "");
+
+/** Cancels an invoice, once what has come for it is booked, and says what becomes of that. */
+async function cancel({ number }) {
+  const who = wallet(now.config.seller);
+  say(`Looking for money that has come for invoice ${number}`);
+  const lost = await box.cancel(who.address, number, { payin, act: (what, xdr) => send(who, what, xdr) });
+  return () => {
+    const { paid } = now.invoices.find((i) => i.number === number);
+    return `Invoice ${number} is cancelled.${paid > 0n ? ` The ${money(paid)} it was paid stays booked. To give that back, make a credit note.` : ""} Anything that still arrives is owed back to its customer.${
+      lost > 0n ? ` ${money(lost)} stays in a pay-in account that nobody can move it out of.` : ""}`;
+  };
+}
+
+/** Makes a pay-in account for an invoice, which goes into its link from then on. */
+async function payInFor(invoice) {
+  const who = wallet(), steps = ["the first of two transactions, which makes the account", "the second, which opens its route"];
+  const signing = { ...who, sign: async (xdr) => {
+    say(`Waiting for ${who.name} to sign ${steps.shift()}. The network fee is at most ${fromUnits(desk.feeOf(xdr))} XLM`);
+    const signed = await who.sign(xdr);
+    say("Making the account and opening its route");
+    return signed;
+  } };
+  const { lock, open } = await box.payInFor(signing, invoice, payin);
+  since = Math.max(since, open.ledger ?? 0);
+  listed(`Made a pay-in account for invoice ${invoice.number}`, lock.hash);
+  listed(`Opened its route to invoice ${invoice.number}`, open.hash);
+  return `Invoice ${invoice.number} can now be paid from an exchange: its page shows an ordinary address as well. Copy its link again, because one copied before does not carry it.`;
+}
+
+/** What cannot be seen from the amount that has arrived: money that has to be passed on by a certain day, or that nobody can move. */
+const comings = (i) => [
+  i.frozen && i.waiting > 0n ? "Frozen by the issuer: nobody can move it." : null,
+  ...i.lanes.map((lane) => (lane.held > 0n ? `${fromUnits(lane.held)} is in a pay-in account. Collect it before ${dayOf(lane.expires)}, or it stays there for good.`
+    : `${fromUnits(lane.stranded)} is in a pay-in account ${lane.why}: nobody can move it.`)),
+].filter(Boolean).map((text) => el("small", { text }));
+
+const TAG = { Open: "wait", "Part paid": "wait", "Paid, waiting to be collected": "ok", Paid: "ok", Cancelled: "no" };
+function drawInvoices() {
+  const list = [...now.invoices].reverse(), { seller } = now.config;
+  if (list.length === 0) {
+    return fill($("invoices"), el("p", { class: "soft", text: "None yet. Record one: it gets its own address, and a page to send to your customer." }));
+  }
+  /** What is not done every day, folded away. */
+  const others = (i) => [
+    ["Open", "Partial"].includes(i.status) ? button("Cancel", "quiet small", () => cancel(i), seller, `Cancel ${i.number} for good?`) : null,
+    i.status !== "Cancelled" || i.paid > 0n ? here("Credit note", () => {
+      noted = null;
+      $("less").open = true;
+      $("c-number").value = String(i.number);
+      drawNote();
+      $("c-amount").focus();
+    }) : null,
+    payin && i.outstanding > 0n && !i.payin ? button("Make a pay-in address, for an exchange", "quiet small", () => payInFor(i), ANYONE, "It costs about 2 XLM. Make it?") : null,
+  ].filter(Boolean);
+  const folded = (i, buttons) => (buttons.length ? el("details", { id: `more-${i.number}` }, el("summary", { text: "More" }), ...buttons) : null);
+  fill($("invoices"),
+    table(["No.", "Customer", "#Amount", "#Booked", "#Arrived", "State", ""], list.map((i) => row([
+      el("td", {}, el("a", { href: payLink(i), target: "_blank", rel: "noopener", text: String(i.number), title: "Its page, as your customer sees it" }), about(i) ? el("small", { text: about(i) }) : null),
+      customerCell(i.customer, i.customerId, i.who),
+      el("td", { class: "num" }, fromUnits(i.amount), i.credited > 0n ? el("small", { text: `${fromUnits(i.credited)} taken off` }) : null), amountCell(i.paid), el("td", { class: "num" }, arrived(i) > 0n ? fromUnits(arrived(i)) : "", ...comings(i)),
+      el("td", {}, el("span", { class: `tag ${TAG[i.state]}`, text: i.state === "Paid, waiting to be collected" ? "Arrived" : i.state })),
+      el("td", { class: "tools" }, copier("Copy link", payLink(i)),
+        arrived(i) > 0n && !i.frozen ? button("Collect", "quiet small", () => collect([i]), ANYONE) : null, folded(i, others(i))),
+    ]))),
+    // `npm run serve`: true of nothing a customer could open.
+    /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)
+      ? el("p", { class: "soft small-print", text: "These pages are being served from this computer, so the links open only here. Put them on a web server to send links to customers." }) : null,
+    el("div", { class: "row" }, downloader("Download the list with links (CSV)", () => ["invoices", invoicesCsv()])));
+}
+
+/** The list as a file. Pasted into the desk in another browser, it brings back what is not on chain: names, notes, and what the seller calls each. */
+const invoicesCsv = () => csv([["number", "your number", "amount", "taken off", "booked", "balance due", "currency", "state", "customer", "customer's address", "address to pay", "note", "link"],
+  ...now.invoices.map((i) => [String(i.number), i.label, ...[i.amount, i.credited, i.paid, i.due].map(amountText), now.token.symbol, i.state, i.who, withNumber(S, i.customer, i.customerId), i.address, i.note, payLink(i)])]);
+const downloader = (label, make) => here(label, () => { const [name, text] = make(); download(`tieout-${name}-${box.lockbox.slice(0, 8)}.csv`, text); });
+
+/** Credits shown at once. Anyone can overpay by next to nothing, any number of times, and each time is a receipt. */
+const MOST_CREDITS = 50;
+function drawCredits() {
+  $("credits").hidden = now.credits.length === 0;
+  const [shown, rest] = now.credits.length <= MOST_CREDITS ? [now.credits, []]
+    : ((bySize) => [bySize.slice(0, MOST_CREDITS), bySize.slice(MOST_CREDITS)])([...now.credits].sort((a, b) => (a.credit < b.credit ? 1 : -1)));
+  fill($("credits"), el("h2", { text: "Owed back to customers" }),
+    el("p", { class: "soft", text: "They paid more than is due, or you gave them credit. Each amount can only go to the address recorded for it: neither you nor anyone else can send it elsewhere. Your customer can also take it without you, on the invoice's own page." }),
+    table(["Receipt", "Invoice", "#Amount", "Goes back to", ""], shown.map((r) => row([
+      String(r.receipt), String(r.invoice), amountCell(r.credit), customerCell(r.refund_to, r.refund_id, r.who),
+      el("td", { class: "tools" }, button("Refund", "go small", () => send(wallet(now.config.seller), (n) => `Refunded ${money(n)} on receipt ${r.receipt}`, box.refund(now.config.seller, r))
+        .then((sent) => `${money(sent.value)} went back to ${r.who || short(r.refund_to)}.`), now.config.seller)),
+    ]))),
+    rest.length ? el("p", { class: "soft small-print", text: `and ${rest.length} smaller, ${money(rest.reduce((sum, r) => sum + r.credit, 0n))} in all. They are listed as the ones above are refunded, and each customer can take theirs back from the invoice's own page.` }) : null);
+}
+
+/** The invoice chosen for each transfer, so that drawing the list again does not choose another. */
+const picked = new Map();
+/** Draws the panel, unless somebody is choosing from a list in it. Returns whether it did. */
+function drawStrays() {
+  const { unplaced: total, strays, proposals, config } = now;
+  $("strays").hidden = total === 0n;
+  if (document.activeElement?.tagName === "SELECT") return false;
+  const open = now.invoices.filter((i) => i.due > 0n);
+  const choose = (s) => {
+    const id = `${s.tx}:${s.index}`, hint = suggest(s, now.invoices);
+    const chosen = open.find((i) => String(i.number) === picked.get(id)) ?? (picked.has(id) ? null : hint?.invoice);
+    const why = el("p", { class: "soft small-print", text: chosen && chosen === hint?.invoice ? hint.why : "" });
+    const pick = el("select", { "aria-label": "The invoice it pays" }, el("option", { value: "", text: "which invoice?" }),
+      ...open.map((i) => el("option", { value: String(i.number), text: `${i.number}: ${fromUnits(i.due)} due${i.who ? `, ${i.who}` : ""}${about(i) ? `, ${about(i)}` : ""}`, ...(i === chosen ? { selected: "" } : {}) })));
+    pick.addEventListener("change", () => {
+      picked.set(id, pick.value);
+      why.textContent = pick.value === String(hint?.invoice.number) ? hint.why : "";
+    });
+    return el("div", {}, el("div", { class: "row" }, pick, button("Propose", "go small", () => {
+      if (!pick.value) throw new Error("Choose the invoice this money was meant for.");
+      return send(wallet(config.maker), `Proposed that ${money(s.amount)} pays invoice ${pick.value}`, box.propose(config.maker, { ...s, invoice: BigInt(pick.value) }))
+        .then(() => "Proposed. The second person has to agree before it counts.");
+    }, config.maker)), why);
+  };
+  /** Where a transfer came from, as far as the network still tells. */
+  const from = (t) => (t.from ? [" from ", place(t.from), `, ${when(new Date(t.at))}. `, t.reference ? el("span", {}, "The sender's reference: ", el("b", { text: t.reference }), ". ") : "It carries no reference. "]
+    : [now.looking > 0n || reading ? ". Who sent it is being looked up. " : ". It is older than the week of transfers that the network lists, so who sent it is not known here. "]);
+  /** What the invoice asks for, and of whom. */
+  const invoiceOf = ({ invoice }) => ((i) => el("p", {}, `Invoice ${i.number}${about(i) ? `, ${about(i)},` : ""} is for ${i.who ? `${i.who}, ` : ""}`, place(i.customer), `, and ${money(i.due)} is due on it.`))(now.invoices.find((i) => i.number === invoice));
+  /** What the second person has to know: what the transfer that is cited brought. The contract cannot check that, so somebody has to. */
+  const evidence = (p) => (!p.from ? el("p", { class: "heads-up" }, now.looking > 0n || reading ? "Looking for " : "This page has not found ", link("tx", p.tx, "the transfer it cites"),
+    now.looking > 0n || reading ? "." : " among those into this lockbox that the network still lists. Look at it yourself before you approve.")
+    : el("div", {}, el("p", {}, link("tx", p.tx, "The transfer it cites"), ` brought ${money(p.sent)}${p.left < p.sent ? `, of which ${money(p.left)} is not released yet` : ""}`, ...from(p)),
+      p.left < p.amount ? el("p", { class: "oops", text: `That is less than the ${money(p.amount)} proposed. Ask why before you approve.` }) : null));
+  fill($("strays"), el("h2", { text: "Money nobody has explained" }),
+    el("p", { class: "soft", text: `${money(total)} was sent to the lockbox itself and not to an invoice's address, so nothing on chain says what it is for. It is set aside until two people agree: one proposes which invoice it pays, the other approves.` }),
+    ...proposals.map((p) => el("div", { class: "case" },
+      el("p", {}, el("b", { text: `${money(p.amount)} for invoice ${p.invoice}` }), " is proposed."), evidence(p), invoiceOf(p),
+      el("div", { class: "row" },
+        button(`Approve ${money(p.amount)} for invoice ${p.invoice}`, "go small", () => send(wallet(config.checker), (n) => `Approved ${money(p.amount)} for invoice ${p.invoice}, receipt ${n}`, box.approve(config.checker, p)).then(() => `Released to invoice ${p.invoice}.`), config.checker),
+        button("Reject", "quiet small", () => send(wallet(config.checker), `Rejected a proposal for invoice ${p.invoice}`, box.reject(config.checker, p)), config.checker),
+        button("Withdraw", "quiet small", () => send(wallet(config.maker), `Withdrew a proposal for invoice ${p.invoice}`, box.withdraw(config.maker, p)), config.maker),
+        copier("Copy a link for the second person", `${deskLink()}#strays`)),
+      wallet(config.checker) ? null : el("p", { class: "soft small-print" }, "Only the second person can approve or reject it, with the wallet ", place(config.checker), "."))),
+    ...strays.map((s) => el("div", { class: "case" },
+      el("p", {}, el("b", { text: money(s.amount) }), s.sent > s.amount ? ` left of ${money(s.sent)}` : "", ...from(s), link("tx", s.tx, "The transfer"), "."), choose(s))),
+    now.looking > 0n ? el("p", { class: "soft small-print", text: `Looking for the transfer behind ${money(now.looking)} of it, newest first.` }) : null,
+    now.small > 0n ? el("p", { class: "soft small-print", text: `${money(now.small)} of it came in transfers smaller than the ${strays.length} listed here.` }) : null,
+    now.missing > now.looking + now.small ? el("p", { class: "soft small-print", text: `${money(now.missing - now.looking - now.small)} of it came by transfers the network no longer lists: it keeps a week of them. Such money can still be released, from a script, by citing the transaction it came in.` }) : null,
+    el("p", { class: "soft small-print", text: "To give some back to whoever sent it: record an invoice to them for that amount, release the money to it, and make a credit note for all of it. Your wallet pays them, and the treasury gets what they sent." }));
+  return true;
+}
+
+function drawBooks() {
+  const { journal: j, books: b, config, snapshots } = now;
+  // A period begins where the one before was closed, so that has to be known; and one in which nothing moved has no statement.
+  const closed = new Map([[0, 0n], ...snapshots.map((s) => [s.period, s.entries])]);
+  const stated = (period, until, name) => (j.same && until > closed.get(period - 1) ? downloader(name, () => [`statement-of-period-${period}`, statementCsv(now, period)]) : null);
+  fill($("books"), el("h2", { text: `Period ${b.period}` }),
+    j.total === 0 ? el("p", { class: "soft", text: "No money has moved yet." }) : el("p", {}, el("span", { class: `tag ${j.same ? "ok" : "no"}`, text: j.same ? "matches" : "differs" }), ` ${j.total} movement${j.total > 1 ? "s" : ""} of money so far. `, el("span", { class: "soft",
+      text: j.same ? "The contract keeps every one, and together they give exactly the hash it keeps of them."
+        : "What was read does not give the hash the contract keeps of them, so the server this page asks has got something wrong. Do not use this copy." })),
+    el("div", { class: "row" },
+      stated(b.period, b.entries, `Statement of period ${b.period} (CSV)`),
+      j.same && j.total > 0 ? downloader("Journal (CSV)", () => [`journal-to-${j.total}`, journalCsv(j.entries)]) : null,
+      button(`Close period ${b.period}`, "quiet small", () => send(wallet(config.seller), (closed) => `Closed period ${closed.period}`, box.close(config.seller, b.period))
+        .then(() => `Period ${b.period} is closed: the contract has certified its books.`), config.seller)),
+    j.same && j.total > 0 ? el("p", { class: "soft small-print", text: "A statement has the columns accounting programs take from a bank. That of a closed period no longer changes, so taken in then, each movement is there once." }) : null,
+    snapshots.length ? table(["Period", "Closed", "Receipts", "#To the treasury", "Journal hash", ""], [...snapshots].reverse().map((s) => row([
+      String(s.period), when(new Date(Number(s.timestamp) * 1000)), String(s.receipts), amountCell(s.swept), el("td", { class: "mono", text: s.journal, title: s.journal }), stated(s.period, s.entries, "Statement")]))) : null,
+    proof.checks.length ? el("details", { id: "checked" }, el("summary", { text: "What was checked about this lockbox" }), checkList(proof.checks),
+      el("p", { class: "soft small-print", text: proof.until > now.ledger ? `The network has been paid to keep it and its code until about ${dayOf(proof.until)}. Whenever you record an invoice or close a period, that becomes 120 days again.`
+        : "The network has archived it or its code, because nobody has paid to keep them for longer. Nothing is lost: the next call brings back what it needs, and pays for that." })) : null);
+}
+
+// ---- new invoices ------------------------------------------------------------------------------
+
+function drawForm() {
+  const n = $("n-number"), customer = $("n-customer");
+  if (!n.value || n.value === n.dataset.suggested) n.value = n.dataset.suggested = String(now.next);
+  const test = wallets[2]?.address ?? "";
+  if (!customer.value || customer.value === customer.dataset.suggested) customer.value = customer.dataset.suggested = test;
+  $("n-symbol").textContent = `in ${now.token.symbol}`;
+  fill($("n-names"), ...Object.keys(now.names).map((name) => el("option", { value: name })));
+  const mine = wallet(now.config.seller);
+  const go = $("new-form").querySelector("button");
+  go.disabled = !mine;
+  go.title = mine ? "" : `Only the seller, ${now.config.seller}, can record invoices`;
+  drawPreview();
+}
+async function record(list, tell) {
+  const seller = wallet(now.config.seller);
+  for (let i = 0; i < list.length; i += MAX_RECORDS) {
+    const part = list.slice(i, i + MAX_RECORDS);
+    tell(part.length > 1 ? `Recording ${part.length} invoices with one signature` : `Recording invoice ${part[0].number}`);
+    await send(seller, part.length > 1 ? `Recorded invoices ${part[0].number} to ${part.at(-1).number}` : `Recorded invoice ${part[0].number}`, box.record(now.config.seller, part));
+  }
+  return list.length > 1 ? `${list.length} invoices recorded. Each has its own link, in the list.` : `Invoice ${list[0].number} is recorded. Copy its link from the list and send it to your customer.`;
+}
+$("new-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  run("Recording the invoice", async (tell) => {
+    const [number, whom, note] = ["n-number", "n-customer", "n-note"].map((id) => $(id).value.trim());
+    if ([number, whom, note].some((text) => hasSecret(S, text))) throw new Error("There is a secret key in this form. Do not paste one anywhere: a customer's address starts with G or C.");
+    if (!isNumber(number) || BigInt(number) === 0n) throw new Error(`The number has to be a whole number, from 1 to ${MAX_NUMBER}.`);
+    const customer = customerOf(S, whom, now.names);
+    // From here on it is the number asked for: if the answer is lost, pressing again must not record it a second time under the next one.
+    $("n-number").dataset.suggested = "";
+    const said = await record([{ number: BigInt(number), amount: amountOf($("n-amount").value.trim()), ...customer, note }], tell);
+    for (const id of ["n-number", "n-amount", "n-note"]) $(id).value = "";
+    return said;
+  });
+});
+
+/** The list an accounting program might export, for whoever only wants to see what happens. */
+const EXAMPLE = (symbol) => csv([["ContactName", "InvoiceNumber", "Reference", "InvoiceDate", "DueDate", "Total", "InvoiceAmountDue", "Currency", "Status"],
+  ["Northwind Studio", "INV-0101", "Website, second half", "2026-11-30", "2026-12-30", "1,200.00", "1,200.00", symbol, "Awaiting Payment"],
+  ["Northwind Studio", "INV-0102", "Hosting", "2026-12-01", "2026-12-31", "48.50", "48.50", symbol, "Awaiting Payment"],
+  ["Northwind Studio", "INV-0098", "Website, first half", "2026-10-31", "2026-11-30", "1,200.00", "0.00", symbol, "Paid"]]);
+
+/** The addresses typed for names that have none yet, so that drawing the list again does not lose them. */
+const typed = new Map();
+/** Asks for the address of each customer the list names and nobody has given one yet. */
+function strangersIn({ strangers }) {
+  if (strangers.length === 0) return null;
+  // Test wallets have one customer among them.
+  const addressOf = (name) => (typed.get(name) ?? (strangers.length === 1 && wallets[2]?.address || "")).trim();
+  return el("div", {}, el("p", { text: `${strangers.length === 1 ? "One customer has" : `${strangers.length} customers have`} no address here yet. Give each theirs, this once: it is where any overpayment goes back to.` }),
+    ...strangers.map(({ name }, i) => {
+      const input = el("input", { id: `m-who-${i}`, autocomplete: "off", spellcheck: "false", placeholder: "G… or C…", value: addressOf(name) });
+      input.addEventListener("input", () => typed.set(name, input.value));
+      return el("div", { class: "case" }, el("label", { for: `m-who-${i}`, text: name }), input);
+    }),
+    el("div", { class: "row" }, button(strangers.length === 1 ? "Remember it" : "Remember them", "quiet", async () => {
+      const given = strangers.map(({ name }) => ({ who: name, customer: addressOf(name) })).filter((g) => g.customer);
+      const wrong = given.find((g) => !isCustomer(S, g.customer));
+      if (wrong || given.length === 0) throw new Error(wrong ? `What is there for ${wrong.who} is not a Stellar address.` : "Give an address first. It starts with G or C.");
+      box.keep(given);
+    })));
+}
+
+function drawPreview() {
+  const text = $("m-text").value;
+  fill($("m-example"), wallets.length > 1 && !text.trim() ? here("Fill in an example", () => { $("m-text").value = EXAMPLE(now.token.symbol); drawPreview(); redrawn(); }) : null);
+  // Somebody is typing an address into it.
+  if (document.activeElement?.tagName === "INPUT" && $("m-preview").contains(document.activeElement)) return;
+  const list = parseInvoices(S, text, { next: now.next, recorded: now.invoices, names: now.names, symbol: now.token.symbol }), { rows, already, alike, settled, others, strangers, problems } = list;
+  const signatures = Math.ceil(rows.length / MAX_RECORDS), ready = problems.length + strangers.length === 0;
+  // On another computer, or once this browser was cleared, the sheet is where the notes and the names still are.
+  const forgotten = already.filter((r) => now.invoices.some((i) => i.number === r.number && ((about(r) && !about(i)) || (r.who && !i.who))));
+  fill($("m-preview"),
+    problems.length ? el("div", { class: "oops" }, ...problems.slice(0, 6).map((p) => el("div", { text: `Row ${p.row}: ${p.text}` })), problems.length > 6 ? el("div", { text: `and ${problems.length - 6} more` }) : null) : null,
+    rows.length ? table(["No.", `#${now.token.symbol}`, "Customer"], rows.slice(0, 40).map((r) => row([String(r.number), amountCell(r.amount), el("td", {}, r.who ? `${r.who} ` : null, el("span", { class: "mono", text: short(r.customer) }))]))) : null,
+    rows.length > 40 ? el("p", { class: "soft small-print", text: `and ${rows.length - 40} more.` }) : null,
+    already.length ? el("p", { class: "soft", text: already.length === 1 ? `Invoice ${already[0].number} is recorded already, with the same terms, and is left out.`
+      : `${already.length} of these rows are recorded already, with the same terms, and are left out.` }) : null,
+    settled ? el("p", { class: "soft", text: `${settled === 1 ? "One is" : `${settled} are`} left out because there is nothing to pay on ${settled === 1 ? "it" : "them"}, or not yet.` }) : null,
+    others.length ? el("p", { class: "soft", text: `${others.length === 1 ? "One row is" : `${others.length} rows are`} left out because ${others.length === 1 ? "it is not an invoice" : "they are not invoices"}: ${[...new Set(others)].slice(0, 4).join(", ")}.` }) : null,
+    alike.length ? el("p", { class: "heads-up", text: `${alike.length === 1 ? "One row has no number, and is" : `${alike.length} rows have no number, and are`} for the same customer and amount as ${
+      alike.length === 1 ? "invoice" : "invoices"} ${alike.slice(0, 6).map((a) => a.like).join(", ")}${alike.length > 6 ? " and others" : ""}, recorded already. Recorded again, ${alike.length === 1 ? "it becomes a second invoice" : "they become second invoices"}: take out what is not new.` }) : null,
+    forgotten.length ? el("div", { class: "row" }, button(`Keep what the list says of ${forgotten.length > 1 ? "them" : "it"} in this browser`, "quiet small", async () => box.keep(forgotten))) : null,
+    strangersIn(list),
+    rows.length ? el("p", { text: `${rows.length} ${already.length ? "new " : ""}invoice${rows.length > 1 ? "s" : ""}, ${money(rows.reduce((sum, r) => sum + r.amount, 0n))} in all.` }) : null,
+    rows.length && ready ? el("div", { class: "row" }, button(`Record ${rows.length > 1 ? `all ${rows.length}` : "it"}${signatures > 1 ? ` (${signatures} signatures)` : ""}`, "go", async (tell) => {
+      // If something goes wrong half way, what is left in the box can be recorded by pressing again.
+      $("m-text").value = invoicesText(rows);
+      const said = await record(rows, tell);
+      $("m-text").value = "";
+      return said;
+    }, now.config.seller)) : null);
+}
+$("m-text").addEventListener("input", drawPreview);
+$("m-file").addEventListener("change", (e) => {
+  const [file] = e.target.files;
+  if (file) run("Reading the file", async () => {
+    e.target.value = "";
+    $("m-text").value = textOf(new Uint8Array(await file.arrayBuffer()));
+  });
+});
+
+/** The credit note last asked for here, until something else is typed: if its answer is lost, pressing again must not take it off twice. */
+let noted = null;
+/** Says what a credit note would do, before anybody signs it. */
+function drawNote() {
+  const [number, typed] = ["c-number", "c-amount"].map((id) => $(id).value.trim()), { token, config } = now;
+  $("c-symbol").textContent = `in ${token.symbol}`;
+  if (!number || !typed) return fill($("c-preview"));
+  const inv = now.invoices.find((i) => String(i.number) === number);
+  if (noted && inv?.credited === noted.total) return fill($("c-preview"), el("p", { class: "heads-up", text: "This credit note was made after all: the answer was lost on its way." }));
+  let amount, note;
+  try {
+    if (!inv) throw new Error(`There is no invoice ${number} on the list.`);
+    amount = amountOf(typed);
+    note = creditNote(inv, amount);
+  } catch (err) {
+    return fill($("c-preview"), el("div", { class: "oops", text: err.message }));
+  }
+  const { credit, total } = note, says = [
+    inv.status === "Cancelled" ? "" : total === inv.amount ? `Nothing is left of invoice ${number}, so it is cancelled.` : `Invoice ${number} comes to ${money(inv.amount - total)} instead of ${money(inv.amount - inv.credited)}.`,
+    credit < amount ? `${money(amount - credit)} less is left to pay.` : "",
+    credit > 0n ? `${money(credit)} of it had been paid. Your wallet pays that into the lockbox, which owes it to ${inv.who || short(inv.customer)} from then on.` : "",
+    arrived(inv) > 0n ? `${money(arrived(inv))} has come for it and is not booked yet. What is then more than is due goes back as well.` : "",
+  ];
+  fill($("c-preview"), el("p", { text: says.filter(Boolean).join(" ") }), el("div", { class: "row" }, button("Make the credit note", "go", async () => {
+    noted = note;
+    const { value } = await send(wallet(config.seller), `Credit note of ${money(amount)} on invoice ${number}`, box.creditNote(config.seller, note));
+    for (const id of ["c-number", "c-amount"]) $(id).value = "";
+    return value > 0n ? `${money(value)} is owed back to ${inv.who || short(inv.customer)}. Send it from the list of what is owed back, or leave it to them to take.` : `${money(amount)} is taken off invoice ${number}.`;
+  }, config.seller)));
+}
+for (const id of ["c-number", "c-amount"]) $(id).addEventListener("input", () => { noted = null; drawNote(); });
+
+/** What there was the last time somebody looked for a currency sent by mistake, until something else is typed. */
+let astray = null;
+async function findAstray() {
+  const number = $("w-number").value.trim(), currency = await office.currency($("w-asset").value);
+  const inv = now.invoices.find((i) => String(i.number) === number);
+  if (number && !inv) throw new Error(`There is no invoice ${number} on the list.`);
+  astray = { inv, currency, ...await box.misSent(currency, inv) };
+}
+function drawAstray() {
+  if (!astray) return fill($("w-found"), el("div", { class: "row" }, button("Look for it", "quiet", findAstray)));
+  const { inv, currency, amount, to, why } = astray, some = (n) => `${fromUnits(n)} ${currency.symbol}`;
+  const where = inv ? `at invoice ${inv.number}'s address` : "at the lockbox itself", whose = inv ? "its customer" : "the treasury";
+  if (amount === 0n) return fill($("w-found"), el("p", { class: "soft", text: `There is no ${currency.symbol} ${where}.` }));
+  fill($("w-found"), el("p", {}, `${some(amount)} is ${where}. It can only go to ${whose}, `, place(to), "."),
+    why ? el("p", { class: "heads-up", text: `That address ${why}. Look again once it can take it.` })
+      : el("div", { class: "row" }, button(inv ? "Send it back" : "Send it to the treasury", "go", async () => {
+        const { value } = await send(wallet(), (n) => `Sent ${some(n)} on from ${inv ? `invoice ${inv.number}'s address` : "the lockbox itself"}`, box.sendOn(wallet().address, currency, inv));
+        astray = null;
+        for (const id of ["w-number", "w-asset"]) $(id).value = "";
+        return `${some(value)} went to ${whose}, ${short(to)}.`;
+      }, ANYONE)));
+}
+for (const id of ["w-number", "w-asset"]) $(id).addEventListener("input", () => { astray = null; drawAstray(); });
+
+// ---- keeping up ----------------------------------------------------------------------------------
+
+let reading = true;
+/** What the page shows, and whether the panel of unexplained money was left behind it. */
+let drawn = "", behind = false;
+/** The ledger of the last thing done from here. What is read as of an earlier one is out of date. */
+let since = 0;
+/**
+ * Reads the lockbox as it stands and, with `everything`, what it has
+ * published. What was asked first can be answered last, so an answer older
+ * than what is shown is not shown.
+ */
+async function look(everything = false) {
+  const read = await (everything ? box.catchUp().catch((err) => {
+    console.warn("events not read this time:", err);
+    return box.read();
+  }) : box.read());
+  if (read.ledger >= (now?.ledger ?? 0)) now = read;
+}
+function drawDesk() {
+  drawWho($("who"));
+  drawTop();
+  drawInvoices();
+  drawCredits();
+  behind = !drawStrays();
+  drawBooks();
+  drawForm();
+  drawNote();
+  drawAstray();
+  drawn = picture();
+  redrawn();
+}
+const draw = () => keepingPlace(() => (box ? drawDesk() : drawOpening()));
+const picture = () => JSON.stringify([{ ...now, ledger: now.ledger < since }, proof, reading], (_k, v) => (typeof v === "bigint" ? String(v) : v));
+/** Draws what has changed by itself, if anything has, and not while somebody is asked to sign for what they saw. */
+function refresh() {
+  if (busy) return;
+  if (picture() !== drawn) draw();
+  else if (behind) {
+    keepingPlace(() => (behind = !drawStrays()));
+    redrawn();
+  }
+}
+/** Whether everything is being read already, as it is when a lockbox is first shown. */
+let keeping = true;
+/** Reads everything again and draws what changed, unless nobody is looking or something is being done. */
+async function keepUp() {
+  if (keeping || document.hidden || busy) return;
+  keeping = true;
+  await look(true).catch((err) => console.warn("not read this time:", err));
+  keeping = false;
+  refresh();
+}
+setInterval(keepUp, 10_000);
+document.addEventListener("visibilitychange", keepUp);
+
+/** Shows a lockbox: first what its state says, then what takes longer to find out. From then on the page keeps up with it. */
+async function enter(lockbox, made) {
+  $("opening").hidden = true;
+  $("loading").hidden = false;
+  $("loading").lastElementChild.textContent = "Reading the lockbox from testnet…";
+  box = office.follow(lockbox, { store: inBrowser, made });
+  try {
+    await insist(look, $("loading").lastElementChild);
+  } catch (err) {
+    box = null;
+    $("opening").hidden = false;
+    throw err;
+  } finally {
+    $("loading").hidden = true;
+  }
+  $("desk").hidden = false;
+  document.title = `Lockbox ${short(lockbox)} · TieOut`;
+  draw();
+  // The second person's link leads to what they are asked about.
+  if (location.hash === "#strays") $("strays").scrollIntoView();
+  const catching = look(true).catch((err) => console.warn("not read this time:", err)).finally(() => ([reading, keeping] = [false, false]));
+  const proving = box.verify().then((p) => (proof = p)).catch((err) => console.warn("code not checked:", err));
+  for (const done of [catching, proving]) done.then(refresh);
+}
+
+// ---- start -----------------------------------------------------------------------------------------
+
+$("open-form").addEventListener("change", drawRules);
+$("open-form").addEventListener("submit", (e) => { e.preventDefault(); run("Opening the lockbox", openLockbox); });
+$("goto-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  // The address, or a link that has it, such as one the desk or an invoice gave.
+  const text = $("g-lockbox").value;
+  const [lockbox] = /\bC[A-Z2-7]{55}\b/.exec(text) ?? [], [made] = /\b[0-9a-f]{64}\b/.exec(text) ?? [];
+  if (lockbox) location.search = `?${new URLSearchParams({ lockbox, ...(made ? { made } : {}) })}`;
+  else run("Looking", async () => { throw new Error("That is not a lockbox's address. One starts with C and has 56 characters."); });
+});
+addEventListener("popstate", () => location.reload());
+
+try {
+  S = await loadSdk();
+  desk = createInvoiceDesk(S, { loadWasm, dear });
+  // Without a gateway the desk works, and there are no pay-in accounts to see.
+  const gateway = await insist(publishedGateway, $("loading").lastElementChild);
+  if (gateway) payin = createPayIn(S, desk, { gateway, loadWasm });
+  payin?.pace().then((ms) => (pace = ms)).catch(() => {});
+  office = createSellerDesk(S, desk, { gateway });
+  if (haveTestWallets()) wallets = await insist(() => testWallets(S, desk, TESTERS), $("loading").lastElementChild);
+  const lockbox = params.get("lockbox");
+  if (/^C[A-Z2-7]{55}$/.test(lockbox)) await enter(lockbox, /^[0-9a-f]{64}$/.exec(params.get("made"))?.[0]);
+  else {
+    $("loading").hidden = true;
+    $("opening").hidden = false;
+    drawOpening();
+    await drawRules();
+  }
+} catch (err) {
+  console.warn(err);
+  $("loading").hidden = true;
+  $("fatal").hidden = false;
+  $("fatal").textContent = `This lockbox could not be read: ${reason(err)}`;
+  $("opening").hidden = false;
+  drawOpening();
+}
+</script>
+</body>
+</html>

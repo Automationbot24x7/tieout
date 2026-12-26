@@ -1,6 +1,6 @@
 //! Data types, storage keys, errors and events.
 
-use soroban_sdk::{contracterror, contractevent, contracttype, Address, BytesN};
+use soroban_sdk::{contracterror, contractevent, contracttype, Address, BytesN, MuxedAddress};
 
 #[contracterror]
 #[derive(Copy, Clone, Debug, Eq, PartialEq, PartialOrd, Ord)]
@@ -9,7 +9,9 @@ pub enum Error {
     /// An invoice with this ID already exists.
     InvoiceExists = 1,
     InvoiceNotFound = 2,
-    /// Amounts must be greater than zero.
+    /// An amount is zero or less, what a credit note's total comes to is not
+    /// more than before or is more than there is to take off, or a transfer
+    /// moved nothing.
     InvalidAmount = 3,
     /// The lockbox itself was named where an outside address is required, or
     /// the maker and checker are the same key.
@@ -40,7 +42,8 @@ pub enum Error {
     NothingDue = 17,
     /// A proposal is waiting for the checker.
     ProposalsPending = 18,
-    /// More invoices than one call may collect.
+    /// More invoices than one call may collect, or record, or more proposals
+    /// than may wait at a time.
     TooMany = 19,
     /// Only an open or partly paid invoice can be cancelled.
     InvoiceNotOpen = 20,
@@ -52,6 +55,8 @@ pub enum Error {
     /// The proposal is not the one the checker approved: its invoice or
     /// amount differs.
     ProposalChanged = 23,
+    /// A credit note would give back more than the seller allowed for.
+    LimitExceeded = 24,
 }
 
 /// Fixed at deployment. Nothing in the contract can change it.
@@ -74,7 +79,7 @@ pub struct Config {
 pub struct Books {
     /// Applied to invoices and not yet swept to the treasury.
     pub applied: i128,
-    /// Owed back to payers.
+    /// Owed back, on each receipt to the recipient it names.
     pub credits: i128,
     /// Held with no on-chain proof of which invoice it paid.
     pub parked: i128,
@@ -82,12 +87,18 @@ pub struct Books {
     pub reserved: i128,
     /// Clawed back by the issuer and not yet covered. Zero when healthy.
     pub shortfall: i128,
-    /// Lifetime total sent to the treasury.
+    /// Sent to the treasury over the lockbox's life.
     pub swept: i128,
+    /// Paid in by the seller over the lockbox's life for what credit notes
+    /// gave back. All invoices together were paid `applied + swept -
+    /// given_back`.
+    pub given_back: i128,
     /// Number of journal entries so far.
     pub entries: u64,
     /// Number of receipts so far.
     pub receipts: u64,
+    /// Number of invoices recorded so far.
+    pub invoices: u64,
     /// Running hash of the journal.
     pub journal: BytesN<32>,
     /// The open period, starting at 1.
@@ -107,9 +118,13 @@ pub enum InvoiceStatus {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Invoice {
     pub amount: i128,
-    /// Applied so far. Never more than `amount`.
+    /// Applied so far, less what credit notes gave back.
     pub paid: i128,
-    /// Who receives refunds of money sent to the invoice address.
+    /// Taken off by credit notes. This and `paid` never come to more than
+    /// `amount`.
+    pub credited: i128,
+    /// Who receives refunds of money sent to the invoice address, and what
+    /// credit notes give back.
     pub customer: Address,
     /// The customer's sub-account ID, if the customer is a pooled wallet.
     pub customer_id: Option<u64>,
@@ -119,16 +134,29 @@ pub struct Invoice {
     pub collector: bool,
 }
 
+/// One invoice to record. `customer` may be muxed, as in `create_invoice`.
+#[contracttype]
+#[derive(Clone, Debug)]
+pub struct Terms {
+    pub invoice: u64,
+    pub amount: i128,
+    pub customer: MuxedAddress,
+}
+
 /// How a receipt reached the lockbox.
 #[contracttype]
-#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Rail {
     /// The payer signed `pay`.
     PayLink,
     /// A plain transfer to the invoice address, collected later.
     InvoiceAddress,
-    /// Parked money released by the maker and the checker.
-    Released,
+    /// Parked money released by the maker and the checker, who agreed on the
+    /// transfer that had brought it: this transaction's, and this one of its
+    /// events.
+    Released(BytesN<32>, u32),
+    /// None: a credit note gives back money that had paid the invoice.
+    CreditNote,
 }
 
 #[contracttype]
@@ -144,9 +172,13 @@ pub struct Receipt {
     pub refund_id: Option<u64>,
 }
 
+/// Parked money that the maker says pays an invoice. `tx` and `index` cite
+/// the transfer that brought it.
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Proposal {
+    pub tx: BytesN<32>,
+    pub index: u32,
     pub invoice: u64,
     pub amount: i128,
 }
@@ -163,8 +195,10 @@ pub struct Snapshot {
     pub credits: i128,
     pub parked: i128,
     pub swept: i128,
+    pub given_back: i128,
     pub entries: u64,
     pub receipts: u64,
+    pub invoices: u64,
     pub journal: BytesN<32>,
 }
 
@@ -186,10 +220,18 @@ pub enum Key {
     Config,
     Books,
     Invoice(u64),
+    /// The numbers of fifty invoices, in the order they were recorded.
+    Invoices(u32),
     Receipt(u64),
+    /// Fifty entries of the journal, as they were hashed.
+    Journal(u32),
+    /// The page of the journal that is being filled, with zeros where it has
+    /// no entry yet.
+    Page,
     /// A refund request: receipt number, who asked, and their request number.
     Request(u64, Address, u64),
-    Proposal(BytesN<32>, u32),
+    /// The proposals that wait for the checker.
+    Proposals,
     /// How much a cited transfer can still back: what was first approved
     /// against it, less everything applied since.
     Released(BytesN<32>, u32),
@@ -206,6 +248,7 @@ pub const KIND_SWEEP: u8 = 5;
 pub const KIND_PARKED: u8 = 6;
 pub const KIND_SHORTFALL: u8 = 7;
 pub const KIND_COVERED: u8 = 8;
+pub const KIND_CREDIT_NOTE: u8 = 9;
 
 // ---- events -----------------------------------------------------------------
 //
@@ -228,6 +271,21 @@ pub struct InvoiceCreated {
 pub struct InvoiceCancelled {
     #[topic]
     pub invoice: u64,
+}
+
+/// The seller took something off an invoice, and `total` is what its credit
+/// notes now come to: if that is all of it, the invoice is cancelled. `credit`
+/// had been paid. The seller paid that in, it is owed back to the invoice's
+/// customer under `receipt`, and it is `entry` in the journal, kind 9.
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CreditNote {
+    #[topic]
+    pub invoice: u64,
+    pub total: i128,
+    pub credit: i128,
+    pub receipt: Option<u64>,
+    pub entry: Option<u64>,
 }
 
 #[contractevent]
@@ -269,6 +327,15 @@ pub struct Refunded {
 pub struct Swept {
     pub amount: i128,
     pub entry: u64,
+}
+
+/// A token that is not the lockbox's own, and was sent to it by mistake, went
+/// to the treasury. `token` is whatever contract the caller named.
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct OtherSwept {
+    pub token: Address,
+    pub amount: i128,
 }
 
 #[contractevent]

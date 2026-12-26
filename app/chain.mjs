@@ -3,17 +3,25 @@
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import {
-  Address, BASE_FEE, Contract, Networks, Operation, SorobanDataBuilder, TransactionBuilder,
-  encodeMuxedContractAddress, humanizeEvents, nativeToScVal, rpc, scValToNative, xdr,
+  Account, Address, BASE_FEE, Contract, Keypair, Networks, Operation, SorobanDataBuilder, TransactionBuilder,
+  encodeMuxedContractAddress, humanizeEvents, nativeToScVal, rpc, scValToNative,
 } from "@stellar/stellar-sdk";
-import { patient } from "../docs/playground.js";
+import * as SDK from "@stellar/stellar-sdk";
+import { createInvoiceDesk, makeRoom, signer } from "../docs/invoice.js";
+import { ledgerKeys, readEntries } from "../docs/ledger.js";
+import { ERRORS, UNIT, rpcServer } from "../docs/base.js";
 
 export const RPC_URL = process.env.TIEOUT_RPC ?? "https://soroban-testnet.stellar.org";
 export const PASSPHRASE = Networks.TESTNET;
-export const server = patient(new rpc.Server(RPC_URL));
+/** A script waits about a minute for a server that does not answer, and says so once. */
+let told = false;
+const patience = { tries: 20, late: 60, waiting: (n) => {
+  if (n < 5 || told) return;
+  told = true;
+  console.error("  (The testnet server is not answering just now. Asking again for up to a minute.)");
+} };
+export const server = rpcServer(SDK, RPC_URL, patience);
 
-/** Seven decimals, like every Stellar asset. */
-export const UNIT = 10_000_000n;
 export const units = (n) => BigInt(n) * UNIT;
 export const money = (n) => {
   const s = BigInt(n).toString().padStart(8, "0");
@@ -26,6 +34,10 @@ export const u64 = (n) => nativeToScVal(BigInt(n), { type: "u64" });
 export const u32 = (n) => nativeToScVal(Number(n), { type: "u32" });
 export const bytes = (b) => nativeToScVal(Buffer.from(b));
 export const optionU64 = (n) => (n === null || n === undefined ? nativeToScVal(null) : u64(n));
+/** One invoice in a list for `create_many`. `customer` may be a muxed address. */
+export const termsOf = (invoice, amount, customer) =>
+  nativeToScVal({ invoice: u64(invoice), amount: i128(amount), customer: addr(customer) },
+    { type: { invoice: ["symbol", null], amount: ["symbol", null], customer: ["symbol", null] } });
 /** A contract's `W` address for sub-account `id`. */
 export const muxed = (contract, id) => encodeMuxedContractAddress(contract, BigInt(id).toString());
 export const explorerTx = (hash) => `https://stellar.expert/explorer/testnet/tx/${hash}`;
@@ -33,6 +45,10 @@ export const explorerContract = (id) => `https://stellar.expert/explorer/testnet
 
 /** A built contract from `wasm/`, where `npm run build` puts them. */
 export const wasm = (name) => readFileSync(new URL(`../wasm/${name}.wasm`, import.meta.url));
+/** The same, as the pages' modules ask for one. */
+export const loadWasm = async (name) => wasm(name);
+/** The module an invoice's page uses, for a script. Scripts pay with the faucet's money, so a dear network fee is paid and not asked about. */
+export const invoiceDesk = (dear = async () => true) => createInvoiceDesk(SDK, { server, loadWasm, dear });
 export const sha256 = (b) => createHash("sha256").update(b).digest();
 /** JSON with big integers as strings and byte strings as hex. */
 export const json = (v, space) =>
@@ -42,15 +58,6 @@ export const json = (v, space) =>
     if (x instanceof Uint8Array) return Buffer.from(x).toString("hex");
     return x;
   }, space);
-
-/** The contract's error names, by code. Mirrors `Error` in contracts/tieout/src/types.rs. */
-export const ERRORS = [
-  null, "InvoiceExists", "InvoiceNotFound", "InvalidAmount", "InvalidAddress", "NothingToCollect",
-  "NothingToSweep", "ReceiptNotFound", "NotAuthorized", "WrongRecipient", "NoCredit", "RequestUsed",
-  "Shortfall", "ProposalExists", "ProposalNotFound", "EvidenceUsed", "ExceedsParked", "NothingDue",
-  "ProposalsPending", "TooMany", "InvoiceNotOpen", "WrongToken", "NoShortfall",
-  "ProposalChanged",
-];
 
 function decodeEvents(res) {
   const raw = res.events?.contractEventsXdr ?? [];
@@ -64,6 +71,14 @@ async function build(kp, ops) {
   return b.setTimeout(180).build();
 }
 
+/** A contract call with everything it needs to be signed, prepared as the pages do it. */
+async function prepared(tx) {
+  const sim = await server.simulateTransaction(tx);
+  if (rpc.Api.isSimulationError(sim)) throw new Error(sim.error);
+  makeRoom(SDK, sim);
+  return rpc.assembleTransaction(tx, sim).build();
+}
+
 async function submit(tx) {
   const sent = await server.sendTransaction(tx);
   if (sent.status === "ERROR") throw new Error(`rejected before inclusion: ${json(sent.errorResult ?? sent)}`);
@@ -73,22 +88,23 @@ async function submit(tx) {
 
 /**
  * Signs and submits one Soroban operation (or, with `classic`, any classic
- * operations) and waits for the result.
+ * operations) and waits for the result. `between` is something to do once it
+ * is signed and before it is sent. It is then sent once, whatever comes of it.
  */
-export async function send(kp, ops, { classic = false } = {}) {
-  // A contract call names the ledger entries it will touch when it is
-  // simulated. If someone else's transaction lands first and changes which
-  // entries those are (the next receipt number, for one), this one fails
-  // with no effect. It is then simulated again against the new state, which
-  // either refuses it for a real reason or lets it through.
+export async function send(kp, ops, { classic = false, between = null } = {}) {
+  // If someone else's transaction lands first and changes more than there is
+  // room for, this one fails with no effect. It is then simulated again
+  // against the new state, which either refuses it for a real reason or lets
+  // it through.
   let hash, res;
   for (let attempt = 1; ; attempt++) {
     let tx = await build(kp, ops);
-    if (!classic) tx = await server.prepareTransaction(tx);
+    if (!classic) tx = await prepared(tx);
     tx.sign(kp);
+    await between?.();
     ({ hash, res } = await submit(tx));
     if (res.status === "SUCCESS") break;
-    if (classic || attempt === 3) throw new Error(`transaction ${hash} ended ${res.status}`);
+    if (classic || between || attempt === 3) throw new Error(`transaction ${hash} ended ${res.status}`);
   }
   return {
     hash,
@@ -103,8 +119,7 @@ export const call = (kp, contract, fn, ...args) => send(kp, new Contract(contrac
 
 /** Reads a contract function by simulation. Nothing is submitted. */
 export async function view(source, contract, fn, ...args) {
-  const account = await server.getAccount(source.publicKey());
-  const tx = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: PASSPHRASE })
+  const tx = new TransactionBuilder(new Account(source.publicKey(), "0"), { fee: BASE_FEE, networkPassphrase: PASSPHRASE })
     .addOperation(new Contract(contract).call(fn, ...args)).setTimeout(60).build();
   const sim = await server.simulateTransaction(tx);
   if (rpc.Api.isSimulationError(sim)) throw new Error(`${fn}: ${sim.error}`);
@@ -126,11 +141,11 @@ export async function rejected(kp, op, errors = ERRORS) {
     const code = /Error\(Contract, #(\d+)\)/.exec(sim.error)?.[1];
     return { how: "simulation", error: code ? errors[Number(code)] ?? `#${code}` : firstLine(sim.error) };
   }
-  const prepared = rpc.assembleTransaction(tx, sim).build();
-  prepared.sign(kp);
+  const unsigned = rpc.assembleTransaction(tx, sim).build();
+  unsigned.sign(kp);
   let outcome;
   try {
-    outcome = await submit(prepared);
+    outcome = await submit(unsigned);
   } catch (e) {
     return { how: "submission", error: firstLine(String(e.message ?? e)) };
   }
@@ -143,20 +158,33 @@ const firstLine = (s) => s.split("\n").find((l) => l.trim())?.trim().slice(0, 16
 export const rejectedCall = (kp, contract, fn, ...args) => rejected(kp, new Contract(contract).call(fn, ...args));
 
 /** A key as the pages' modules expect a wallet: an address and something that signs. */
-export const walletOf = (kp) => ({
-  address: kp.publicKey(),
-  sign: async (envelope) => {
-    const tx = TransactionBuilder.fromXDR(envelope, PASSPHRASE);
-    tx.sign(kp);
-    return tx.toXDR();
-  },
-});
+export const walletOf = (kp) => signer(SDK, PASSPHRASE, kp);
 
 /** Uploads a contract's code and returns its hash. */
 export async function upload(kp, name) {
   const code = wasm(name);
   await send(kp, Operation.uploadContractWasm({ wasm: code }));
   return sha256(code);
+}
+
+/** The hash of a contract's code, uploading it only if the network does not have it. */
+export async function codeOnNetwork(kp, name) {
+  const hash = sha256(wasm(name));
+  const [there] = await readEntries(server, [ledgerKey.code(hash.toString("hex"))]);
+  return there ? hash : upload(kp, name);
+}
+
+/** The recorded gateway if it is still on testnet, otherwise a new one. */
+export async function gatewayOnNetwork(kp, { gateway, gateway_code: code }) {
+  const there = await readEntries(server, [ledgerKey.instance(gateway), ledgerKey.code(code)]);
+  return there.every(Boolean) ? gateway : (await deploy(kp, await codeOnNetwork(kp, "gateway"))).address;
+}
+
+/** New accounts funded by the testnet faucet. */
+export async function funded(count) {
+  const made = Array.from({ length: count }, () => Keypair.random());
+  await Promise.all(made.map((kp) => server.requestAirdrop(kp.publicKey())));
+  return made;
 }
 
 /** Deploys a contract from uploaded code and returns its address. */
@@ -167,59 +195,16 @@ export async function deploy(kp, wasmHash, constructorArgs = []) {
   return { address: r.value, hash: r.hash, ledger: r.ledger };
 }
 
-/** Every event a contract emitted from `startLedger` on, decoded. */
-export async function eventsOf(contract, startLedger) {
-  const out = [];
-  let request = { startLedger, filters: [{ type: "contract", contractIds: [contract] }], limit: 200 };
-  for (;;) {
-    const page = await server.getEvents(request);
-    for (const ev of page.events) {
-      out.push({
-        id: ev.id,
-        ledger: ev.ledger,
-        tx: ev.txHash,
-        topics: ev.topic.map((t) => scValToNative(t)),
-        data: scValToNative(ev.value),
-      });
-    }
-    if (page.events.length < 200) break;
-    request = { cursor: page.cursor, filters: request.filters, limit: 200 };
-  }
-  // The same event can be served twice across pages; its ID is unique.
-  return [...new Map(out.map((e) => [e.id, e])).values()];
-}
-
 // ---- storage lifetimes -----------------------------------------------------------
 
-const persistent = () => xdr.ContractDataDurability.fromName("persistent");
-const dataKey = (contract, key) =>
-  xdr.LedgerKey.contractData(new xdr.LedgerKeyContractData({
-    contract: new Address(contract).toScAddress(), key, durability: persistent(),
-  }));
-
 /** Ledger keys, for reading or extending the lifetime of stored state. */
-export const ledgerKey = {
-  /** A contract's instance (and with it, its instance storage). */
-  instance: (contract) => dataKey(contract, xdr.ScVal.scvLedgerKeyContractInstance()),
-  /** Uploaded contract code, by hash. */
-  code: (hash) => xdr.LedgerKey.contractCode(new xdr.LedgerKeyContractCode({ hash: Buffer.from(hash, "hex") })),
-  /** One of the lockbox's records, e.g. `record(lockbox, "Invoice", u64(1))`. */
-  record: (contract, name, ...parts) => dataKey(contract, xdr.ScVal.scvVec([xdr.ScVal.scvSymbol(name), ...parts])),
-  /** A contract's balance of a Stellar asset. */
-  balance: (token, holder) => dataKey(token, xdr.ScVal.scvVec([xdr.ScVal.scvSymbol("Balance"), addr(holder)])),
-};
+export const ledgerKey = ledgerKeys(SDK);
 
 /** The ledger each entry lives until, in the order asked; `null` if absent. */
 export async function liveUntil(keys) {
-  const found = new Map();
-  for (let i = 0; i < keys.length; i += 100) {
-    const res = await server.getLedgerEntries(...keys.slice(i, i + 100));
-    for (const e of res.entries) found.set(e.key.toXDR("base64"), e.liveUntilLedgerSeq ?? null);
-  }
-  return keys.map((k) => found.get(k.toXDR("base64")) ?? null);
+  return (await readEntries(server, keys)).map((entry) => entry?.liveUntilLedgerSeq ?? null);
 }
 
-/** Extends the lifetime of `keys` so each lasts at least `ledgers` more. Anyone may pay for this. */
 /**
  * What the network would charge, in stroops, to keep `keys` alive until
  * `ledgers` from now. Simulated for `source`; nothing is sent.
@@ -234,15 +219,16 @@ export async function lifetimeQuote(source, keys, ledgers) {
   return BigInt(sim.minResourceFee);
 }
 
+/** Extends the lifetime of `keys` so each lasts at least `ledgers` more. Anyone may pay for this. */
 export async function extendLifetime(kp, keys, ledgers) {
   const account = await server.getAccount(kp.publicKey());
   const tx = new TransactionBuilder(account, { fee: "100000", networkPassphrase: PASSPHRASE })
     .addOperation(Operation.extendFootprintTtl({ extendTo: ledgers }))
     .setSorobanData(new SorobanDataBuilder().setReadOnly(keys).build())
     .setTimeout(180).build();
-  const prepared = await server.prepareTransaction(tx);
-  prepared.sign(kp);
-  const { hash, res } = await submit(prepared);
+  const ready = await server.prepareTransaction(tx);
+  ready.sign(kp);
+  const { hash, res } = await submit(ready);
   if (res.status !== "SUCCESS") throw new Error(`extension ${hash} ended ${res.status}`);
   return { hash, ledger: res.ledger, fee: BigInt(res.resultXdr?.feeCharged ?? 0) };
 }

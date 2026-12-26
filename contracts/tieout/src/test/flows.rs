@@ -1,8 +1,13 @@
 //! The ordinary paths: every way money comes in, moves and goes out.
 
+extern crate std;
+
 use super::{mux, World};
-use crate::{Error, InvoiceStatus, Rail};
-use soroban_sdk::{testutils::Address as _, vec, Address, Bytes, BytesN};
+use crate::{Error, InvoiceStatus, Rail, Terms};
+use soroban_sdk::{
+    testutils::{Address as _, Events as _},
+    vec, Address, Bytes, BytesN,
+};
 
 #[test]
 fn pay_link_applies_at_once() {
@@ -115,6 +120,10 @@ fn refund_to_a_pooled_payer_lands_at_its_muxed_address() {
     w.lockbox
         .refund(&w.seller, &receipt, &1, &50, mux(&pooled, Some(alice)));
 
+    // The token's own event says for which of the pool's customers it is.
+    let sent = w.env.events().all().filter_by_contract(&w.token.address);
+    let said = std::format!("{:?}", sent.events().last().unwrap());
+    assert!(said.contains(&std::format!("U64({alice})")), "{said}");
     assert_eq!(w.balance(&pooled), 1_000 - 950 + 50);
     assert_eq!(w.lockbox.receipt(&receipt).credit, 0);
     assert_eq!(w.lockbox.status().books.credits, 0);
@@ -214,7 +223,9 @@ fn parked_money_is_released_by_maker_and_checker_and_only_reaches_the_treasury()
     let receipt = w.lockbox.approve(&w.evidence(1), &0, &4, &250);
 
     let r = w.lockbox.receipt(&receipt);
-    assert_eq!((r.rail, r.applied, r.credit), (Rail::Released, 250, 0));
+    // The receipt says which transfer the two of them went by.
+    let released = Rail::Released(w.evidence(1), 0);
+    assert_eq!((r.rail, r.applied, r.credit), (released, 250, 0));
     assert_eq!(w.lockbox.invoice(&4).status, InvoiceStatus::Paid);
     assert_eq!(w.lockbox.sweep(), 250);
     assert_eq!(w.balance(&w.treasury), 250);
@@ -241,7 +252,7 @@ fn close_stores_a_snapshot_the_contract_computed_itself() {
 
     // The journal hash is reproducible from the two entries: a pay-link
     // receipt of 130 for invoice 1, of which 100 was applied, then a sweep
-    // of 100.
+    // of 100. Both are from the ledger's first second, as time goes here.
     let entry =
         |prev: &BytesN<32>, n: u64, kind: u8, reference: u64, amount: i128, applied: i128| {
             let mut b = Bytes::from_array(&w.env, &prev.to_array());
@@ -250,7 +261,8 @@ fn close_stores_a_snapshot_the_contract_computed_itself() {
             b.extend_from_array(&reference.to_be_bytes());
             b.extend_from_array(&amount.to_be_bytes());
             b.extend_from_array(&applied.to_be_bytes());
-            assert_eq!(b.len(), 81);
+            b.extend_from_array(&0_u64.to_be_bytes());
+            assert_eq!(b.len(), 89);
             w.env.crypto().sha256(&b).to_bytes()
         };
     let zero = BytesN::from_array(&w.env, &[0; 32]);
@@ -291,6 +303,50 @@ fn the_address_commits_to_the_invoice_terms() {
         w.lockbox.derive_address(&8, &100, mux(&alice, Some(5))),
         address
     );
+}
+
+#[test]
+fn create_many_records_each_invoice_as_create_invoice_would() {
+    let w = World::new();
+    let a = w.funded(1_000);
+    let list = vec![
+        &w.env,
+        Terms {
+            invoice: 1,
+            amount: 100,
+            customer: mux(&a, None),
+        },
+        Terms {
+            invoice: 40,
+            amount: 250,
+            customer: mux(&a, Some(7)),
+        },
+    ];
+
+    let addresses = w.lockbox.create_many(&list);
+
+    assert_eq!(addresses.len(), 2);
+    for (terms, address) in list.iter().zip(addresses.iter()) {
+        assert_eq!(address, w.lockbox.invoice_address(&terms.invoice));
+        assert_eq!(
+            address,
+            w.lockbox
+                .derive_address(&terms.invoice, &terms.amount, terms.customer)
+        );
+    }
+    let inv = w.lockbox.invoice(&40);
+    assert_eq!(
+        (inv.amount, inv.customer, inv.customer_id, inv.status),
+        (250, a.clone(), Some(7), InvoiceStatus::Open)
+    );
+
+    // And they are paid and collected like any other.
+    w.token.transfer(&a, addresses.get_unchecked(1), &250);
+    w.env.set_auths(&[]);
+    assert_eq!(w.lockbox.collect(&40), 250);
+    assert_eq!(w.lockbox.invoice(&40).status, InvoiceStatus::Paid);
+    assert_eq!(w.lockbox.invoice(&1).status, InvoiceStatus::Open);
+    w.assert_tied_out();
 }
 
 #[test]
@@ -349,6 +405,36 @@ fn a_wrong_token_sent_to_an_invoice_address_goes_back_to_its_customer() {
     w.assert_tied_out();
 }
 
+/// Nothing says who sent it, so it goes to the one party that can find out.
+#[test]
+fn a_wrong_token_sent_to_the_lockbox_itself_goes_to_the_treasury() {
+    let w = World::new();
+    let a = w.funded(1_000);
+    w.lockbox.create_invoice(&1, &100, mux(&a, None));
+    w.lockbox.pay(&a, &1, &130, &None);
+    w.token.transfer(&a, w.id(), &20);
+    let euro = w
+        .env
+        .register_stellar_asset_contract_v2(Address::generate(&w.env))
+        .address();
+    let euros = soroban_sdk::token::TokenClient::new(&w.env, &euro);
+    let nothing = Err(Ok(Error::NothingToSweep));
+    assert_eq!(w.lockbox.try_sweep_other(&euro), nothing);
+    soroban_sdk::token::StellarAssetClient::new(&w.env, &euro).mint(&w.id(), &1);
+
+    // Anyone may call. The lockbox's own token never leaves this way.
+    w.env.set_auths(&[]);
+    let own = Err(Ok(Error::WrongToken));
+    assert_eq!(w.lockbox.try_sweep_other(&w.token.address), own);
+    assert_eq!(w.lockbox.sweep_other(&euro), 1);
+    assert_eq!((euros.balance(&w.treasury), euros.balance(&w.id())), (1, 0));
+    assert_eq!(w.lockbox.try_sweep_other(&euro), nothing);
+    let books = w.lockbox.status().books;
+    assert_eq!((books.applied, books.credits, books.parked), (100, 30, 20));
+    assert_eq!(w.balance(&w.treasury), 0);
+    w.assert_tied_out();
+}
+
 #[test]
 fn two_histories_with_the_same_amounts_but_different_books_hash_differently() {
     // Paid, or cancelled and then paid: the same 100 arrives either way, but
@@ -383,7 +469,7 @@ fn the_maker_can_withdraw_a_proposal_the_checker_never_decided() {
 
     w.lockbox.withdraw(&w.evidence(1), &0);
 
-    assert_eq!(w.lockbox.proposal(&w.evidence(1), &0), None);
+    assert_eq!(w.lockbox.proposals().len(), 0);
     assert_eq!(w.lockbox.status().books.parked, 250);
     w.lockbox.close();
     // The same transfer can be proposed again.

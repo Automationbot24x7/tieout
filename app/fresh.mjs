@@ -1,30 +1,32 @@
 // The whole story on testnet, from nothing: new throwaway accounts, new test
-// assets, new contracts, every payment route, every refusal, a clawback and
-// a close. Writes what happened to evidence/ and rebuilds the status page.
+// assets, new contracts, every payment route, every refusal, credit notes, a
+// clawback and a close. Writes what happened to evidence/ and rebuilds what
+// is made from that: the front page, docs/TESTNET.md and a line of README.md.
 //
 //   npm run fresh
 import { mkdirSync, writeFileSync } from "node:fs";
-import { readFileSync } from "node:fs";
 import * as S from "@stellar/stellar-sdk";
 import { Asset, Contract, Keypair, Operation } from "@stellar/stellar-sdk";
-import {
-  PASSPHRASE, RPC_URL, addr, bytes, call, deploy, eventsOf, explorerTx, i128, json, money, muxed,
-  extendLifetime, ledgerKey, lifetimeQuote, optionU64, rejected, rejectedCall, send, server, u32, u64, units, upload, view, walletOf,
-} from "./chain.mjs";
-import { createInvoiceDesk } from "../docs/invoice.js";
+import { createHistory } from "../docs/history.js";
+import { balances, journalCsv, journalHash, readJournal } from "../docs/journal.js";
 import { createPayIn, GATEWAY_ERRORS } from "../docs/payin.js";
 import { invoiceAddress } from "./address.mjs";
-import { balances, journalCsv, journalFromEvents, journalHash } from "./journal.mjs";
-import { EVIDENCE, EVIDENCE_DIR } from "./evidence.mjs";
-import { extendAll } from "./extend.mjs";
-import { buildPage, updateReadme } from "./page.mjs";
+import {
+  PASSPHRASE, RPC_URL, addr, bytes, call, deploy, explorerTx, i128, invoiceDesk, json, loadWasm, money, muxed, ledgerKey, lifetimeQuote,
+  liveUntil, optionU64, rejected, rejectedCall, send, server, termsOf, u32, u64, units, upload, view, walletOf, wasm,
+} from "./chain.mjs";
+import { EVIDENCE, EVIDENCE_DIR, saveUsage } from "./evidence.mjs";
+import { extendRecorded, MOST_DAYS } from "./extend.mjs";
+import { usageOf } from "./fees.mjs";
+import { writePages } from "./page.mjs";
 
-const KEEP_DAYS = 90;
 let gateway = null;
 const steps = [];
 const refusals = [];
 const checks = [];
 const invoices = [];
+/** The transaction each entry of the journal was made in, which the contract cannot know. */
+const madeIn = new Map();
 let section = "";
 
 const say = (line) => console.log(line);
@@ -36,6 +38,7 @@ function chapter(title) {
 /** Runs one transaction of the story and records it. `key` names it for the README. */
 async function step(title, run, key = null) {
   const r = await run();
+  for (const { data } of r.events ?? []) if (data?.entry) madeIn.set(data.entry, r.hash);
   steps.push({ n: steps.length + 1, key, section, title, tx: r.hash, ledger: r.ledger, fee_stroops: r.fee });
   say(`  ok   ${String(steps.length).padStart(2)}  ${title}\n           ${explorerTx(r.hash)}`);
   return r;
@@ -79,8 +82,8 @@ await send(k.issuer, Operation.setOptions({ setFlags: 2 | 8 }), classic); // rev
 await send(k.issuer, Operation.createStellarAssetContract({ asset }));
 await send(k.issuer, Operation.createStellarAssetContract({ asset: euro }));
 await Promise.all([
-  ...["seller", "treasury", "buyerA", "buyerC"].map((n) => send(k[n], Operation.changeTrust({ asset }), classic)),
-  send(k.buyerB, [Operation.changeTrust({ asset }), Operation.changeTrust({ asset: euro })], classic),
+  ...["seller", "buyerA", "buyerC"].map((n) => send(k[n], Operation.changeTrust({ asset }), classic)),
+  ...["treasury", "buyerB"].map((n) => send(k[n], [Operation.changeTrust({ asset }), Operation.changeTrust({ asset: euro })], classic)),
 ]);
 await send(k.issuer, [
   ...["seller", "buyerA", "buyerB", "buyerC"].map((n) => Operation.payment({ destination: pub(n), asset, amount: "10000" })),
@@ -97,45 +100,54 @@ const lockbox = lockboxDeploy.address;
 const pooled = (await deploy(k.poolOwner, pooledCode, [addr(pub("poolOwner"))])).address;
 const gatewayCode = await upload(k.stranger, "gateway");
 gateway = (await deploy(k.stranger, gatewayCode)).address;
-// A contract's code pays rent like everything else, and at the highest rate.
-// The gateway's is paid here, by whoever deploys it, so that the cost of
-// opening a route further down is the cost of the route and nothing else.
-const gatewayUpkeep = await extendLifetime(k.stranger,
-  [ledgerKey.code(gatewayCode.toString("hex")), ledgerKey.instance(gateway)], KEEP_DAYS * 17_280);
 await call(k.issuer, token, "mint", addr(pooled), i128(units(5000)));
 
 say(`  lockbox       ${lockbox}`);
 say(`  test dollar   ${token}`);
 say(`  pooled payer  ${pooled}`);
 say(`  gateway       ${gateway}`);
-// Code is stored once per hash, so a run after the first with this code
-// finds it already paid for. To have the price either way, ask the network
-// what thirty more days of the code alone would cost.
-const QUOTE_DAYS = 30;
-const gatewayRent = await lifetimeQuote(k.stranger.publicKey(), [ledgerKey.code(gatewayCode.toString("hex"))], (KEEP_DAYS + QUOTE_DAYS) * 17_280);
-say(`                its code and instance kept alive for ${KEEP_DAYS} days: ${money(gatewayUpkeep.fee)} XLM`);
-say(`                ${QUOTE_DAYS} more days of its code alone would cost ${money(gatewayRent)} XLM`);
 
 const read = (fn, ...args) => view(k.seller, lockbox, fn, ...args);
 const balanceOf = (who, of = token) => view(k.seller, of, "balance", addr(who));
 const tx = (kp, fn, ...args) => call(kp, lockbox, fn, ...args);
 const paid = async (n) => (await read("invoice", u64(n))).status[0] === "Paid";
 
-/** Records an invoice and checks its address against the offline derivation. */
+/** Checks a new invoice's address against the offline derivation, and keeps it for the record. */
+function recorded(n, amount, customer, customerId, address) {
+  const offline = invoiceAddress(PASSPHRASE, lockbox, { invoice: n, amount, customer, customerId });
+  check(`invoice ${n} address, computed offline, equals the contract's`, offline === address, offline);
+  invoices.push({ invoice: n, amount, customer, customer_id: customerId, address });
+  return address;
+}
+
+/** Records one invoice. */
 async function invoice(n, amount, customer, customerId = null) {
   const to = customerId === null ? customer : muxed(customer, customerId);
   const r = await step(`Seller records invoice ${n} for ${money(amount)} TUSD`, () =>
     tx(k.seller, "create_invoice", u64(n), i128(amount), addr(to)), "create_invoice");
-  const offline = invoiceAddress(PASSPHRASE, lockbox, { invoice: n, amount, customer, customerId });
-  check(`invoice ${n} address, computed offline, equals the contract's`, offline === r.value, offline);
-  invoices.push({ invoice: n, amount, customer, customer_id: customerId, address: r.value });
-  return r.value;
+  return recorded(n, amount, customer, customerId, r.value);
 }
+
+const birth = await createHistory(S, { passphrase: PASSPHRASE }).creationOf(lockbox, { hint: lockboxDeploy.hash });
+check("the transaction that created the lockbox names the published code, so it has never run any other",
+  birth?.code === lockboxCode.toString("hex"), explorerTx(lockboxDeploy.hash));
+
+// ---- several invoices at once ----------------------------------------------------
+
+chapter("The seller records two invoices with one signature, all of the list or none of it");
+const list = (...rows) => S.xdr.ScVal.scvVec(rows.map(([n, amount, customer]) => termsOf(n, amount, customer)));
+const both = await step("Seller records invoice 1 for 100 TUSD and invoice 2 for 500 TUSD, in one call", () =>
+  tx(k.seller, "create_many", list([1, units(100), pub("buyerA")], [2, units(500), pub("buyerB")])), "create_many");
+recorded(1, units(100), pub("buyerA"), null, both.value[0]);
+const address2 = recorded(2, units(500), pub("buyerB"), null, both.value[1]);
+await refused("Seller sends a list with a new invoice 8 and a second invoice 1", "InvoiceExists",
+  k.seller, lockbox, "create_many", list([8, units(20), pub("buyerA")], [1, units(20), pub("buyerA")]));
+await refused("Anyone collects invoice 8: refusing the list recorded none of it", "InvoiceNotFound",
+  k.stranger, lockbox, "collect", u64(8));
 
 // ---- route 1: the pay link -----------------------------------------------------
 
 chapter("Route 1: a signed pay link");
-await invoice(1, units(100), pub("buyerA"));
 await step("Buyer A pays invoice 1 exactly, in one signed call", () =>
   tx(k.buyerA, "pay", addr(pub("buyerA")), u64(1), i128(units(100)), optionU64(null)), "pay");
 check("invoice 1 is Paid", await paid(1));
@@ -143,7 +155,6 @@ check("invoice 1 is Paid", await paid(1));
 // ---- route 2: a plain transfer to the invoice's own address ---------------------
 
 chapter("Route 2: a transfer to the invoice's own address, with no call to the lockbox");
-const address2 = await invoice(2, units(500), pub("buyerB"));
 await step("Buyer B sends 500 TUSD to the invoice address. Nothing is deployed there", () =>
   call(k.buyerB, token, "transfer", addr(pub("buyerB")), addr(address2), i128(units(500))), "transfer");
 check("500 TUSD waits at the address; the books have not moved",
@@ -170,6 +181,13 @@ await refused("Someone uses the same door to take the lockbox's own currency", "
 await step("A stranger sends the 75 TEUR back to Buyer B, the customer that address commits to", () =>
   tx(k.stranger, "rescue", u64(5), i128(units(300)), addr(pub("buyerB")), addr(euroToken)), "rescue");
 check("Buyer B holds all 100 TEUR again", (await balanceOf(pub("buyerB"), euroToken)) === units(100));
+// An invoice's address says whose the money is. The lockbox's own does not.
+await step("Buyer B sends 25 TEUR to the lockbox itself", () =>
+  call(k.buyerB, euroToken, "transfer", addr(pub("buyerB")), addr(lockbox), i128(units(25))));
+await refused("Someone asks for the lockbox's own currency to be sent on that way", "WrongToken", k.stranger, lockbox, "sweep_other", addr(token));
+await step("A stranger has the lockbox send the euros to the treasury, whose owner can return them", () =>
+  tx(k.stranger, "sweep_other", addr(euroToken)), "sweep_other");
+check("the treasury holds the 25 TEUR", (await balanceOf(pub("treasury"), euroToken)) === units(25));
 
 chapter("Money sent to an address for an invoice the seller never recorded");
 const heldB = await balanceOf(pub("buyerB"));
@@ -195,12 +213,39 @@ await step("Buyer B sends the other 180 TUSD to the same address", () =>
 await step("Collected again through the collector already there", () => tx(k.stranger, "collect", u64(5)), "collect_again");
 check("invoice 5 is Paid after two transfers", await paid(5));
 
+// ---- after an invoice was sent ---------------------------------------------------
+
+chapter("The seller takes something off invoices that were sent already");
+const address8 = await invoice(8, units(90), pub("buyerA"));
+await step("Seller writes a credit note for 15 TUSD on invoice 8, which nobody has paid", () =>
+  tx(k.seller, "credit_note", u64(8), i128(units(15)), i128(0)), "credit_note");
+await refused("Seller writes one for 60 TUSD on invoice 5, which is paid, without allowing for having to pay it back", "LimitExceeded",
+  k.seller, lockbox, "credit_note", u64(5), i128(units(60)), i128(0));
+await refused("A stranger writes one", null, k.stranger, lockbox, "credit_note", u64(5), i128(units(60)), i128(units(60)));
+const [sellerHad, appliedBefore] = [await balanceOf(pub("seller")), (await read("status")).books.applied];
+await step("Seller writes it again and pays for it: 60 TUSD come out of the seller's own wallet", () =>
+  tx(k.seller, "credit_note", u64(5), i128(units(60)), i128(units(60))), "credit_note_paid");
+const after5 = (await read("status")).books;
+check("the seller has 60 TUSD less, Buyer B is owed 60, and none of what invoices were paid has moved",
+  sellerHad - (await balanceOf(pub("seller"))) === units(60) && after5.credits === units(60) && after5.applied === appliedBefore);
+await step("Buyer B takes the 60 TUSD back, without the seller", () =>
+  tx(k.buyerB, "refund", addr(pub("buyerB")), u64(after5.receipts), u64(1), i128(units(60)), addr(pub("buyerB"))));
+
+chapter("The seller cancels an invoice that has just been paid");
+await step("Buyer A sends 75 TUSD to invoice 8's address: its 90, less the credit note", () =>
+  call(k.buyerA, token, "transfer", addr(pub("buyerA")), addr(address8), i128(units(75))));
+await refused("Seller cancels invoice 8: the lockbox looks at its address first, and finds it paid", "InvoiceNotOpen",
+  k.seller, lockbox, "cancel_invoice", u64(8));
+await step("A stranger collects invoice 8", () => tx(k.stranger, "collect", u64(8)));
+check("invoice 8 is Paid, with 75 TUSD", (await paid(8)) && (await read("invoice", u64(8))).paid === units(75));
+await invoice(9, units(20), pub("buyerB"));
+await step("Seller cancels invoice 9, for which nothing has come", () => tx(k.seller, "cancel_invoice", u64(9)), "cancel");
+
 // ---- route 3: an ordinary payment to an account locked to the invoice -----------
 
 chapter("Route 3: an ordinary payment, the kind an exchange sends, to an account locked to the invoice");
 // The modules the invoice page loads, run here with the seller's key as the wallet.
-const loadWasm = async (name) => readFileSync(new URL(`../wasm/${name}.wasm`, import.meta.url));
-const desk = createInvoiceDesk(S, { rpcUrl: RPC_URL, loadWasm });
+const desk = invoiceDesk();
 const payin = createPayIn(S, desk, { gateway, loadWasm });
 const address7 = await invoice(7, units(150), pub("buyerA"));
 const invoice7 = await desk.load(lockbox, 7);
@@ -284,8 +329,8 @@ await step("Someone sends one ten-millionth of a dollar to the lockbox to distur
 // ---- money out -------------------------------------------------------------------
 
 chapter("Applied cash goes to the treasury, and only there");
-await step("Anyone sweeps: 2200 TUSD of applied cash moves to the treasury", () => tx(k.stranger, "sweep"), "sweep");
-check("the treasury holds exactly what was swept", (await balanceOf(pub("treasury"))) === units(2200));
+await step("Anyone sweeps: 2275 TUSD of applied cash moves to the treasury", () => tx(k.stranger, "sweep"), "sweep");
+check("the treasury holds exactly what was swept", (await balanceOf(pub("treasury"))) === units(2275));
 check("the dust is parked, not swept", (await read("status")).books.parked === 1n);
 
 // ---- the issuer claws money back -------------------------------------------------
@@ -310,67 +355,85 @@ await step("Buyer A pulls the 10 TUSD credit back without the seller", () => tx(
 // ---- close and verify ------------------------------------------------------------
 
 chapter("The seller closes the period; the contract certifies its own books");
-const closed = await step("Seller closes period 1", () => tx(k.seller, "close"), "close");
+const upset = () => step("Before that is sent, someone sends the lockbox another ten-millionth of a dollar, to make it fail", () =>
+  call(k.buyerC, token, "transfer", addr(pub("buyerC")), addr(lockbox), i128(1)));
+const closed = await step("It goes through all the same: period 1 is closed, and the speck is booked as parked", () => {
+  say("  ..       Seller signs the close of period 1");
+  return send(k.seller, new Contract(lockbox).call("close"), { between: upset });
+}, "close");
 const snapshot = closed.value;
+check("both specks of dust are in what the contract certified, as parked money", snapshot.parked === 2n);
 const status = await read("status");
-const events = (await eventsOf(lockbox, lockboxDeploy.ledger)).filter((ev) => typeof ev.topics[0] === "string");
-const journal = journalFromEvents(events);
-const rebuilt = journalHash(journal);
-const implied = balances(journal);
 
-chapter("Verifying from the lockbox's own events");
-check(`journal hash rebuilt from ${journal.length} events equals the one in the snapshot`,
-  rebuilt.equals(Buffer.from(snapshot.journal)), rebuilt.toString("hex"));
-check("applied, credits, parked, shortfall and swept implied by the events equal the books",
-  implied.applied === status.books.applied && implied.credits === status.books.credits &&
-  implied.parked === status.books.parked && implied.shortfall === status.books.shortfall &&
-  implied.swept === status.books.swept);
+chapter("Reading the lockbox back, from nothing but its own records");
+const { books, entries } = await readJournal(S, server, lockbox);
+const journal = entries.map((e) => ({ ...e, ...(madeIn.has(e.entry) ? { tx: madeIn.get(e.entry) } : {}) }));
+const rebuilt = await journalHash(journal);
+const implied = balances(journal);
+check(`the ${journal.length} entries of its journal hash to the value in the snapshot`,
+  rebuilt === Buffer.from(snapshot.journal).toString("hex"), rebuilt);
+check("applied, credits, parked, shortfall, swept and given back, as those entries have them, equal the books",
+  ["applied", "credits", "parked", "shortfall", "swept", "given_back"].every((n) => implied[n] === books[n] && implied[n] === status.books[n]));
+check("its list of invoices is the invoices of this run, in order", String(await read("invoices", u32(0))) === String(invoices.map((i) => i.invoice)));
 check("token balance equals applied + credits + parked + reserved",
   status.balance === status.books.applied + status.books.credits + status.books.parked + status.books.reserved,
   `${money(status.balance)} TUSD`);
 check("the treasury's balance equals everything ever swept", (await balanceOf(pub("treasury"))) === status.books.swept);
+
+// ---- what it costs to keep -------------------------------------------------------
+
+chapter("What it costs to keep all this for a day");
+const code = (hash) => ledgerKey.code(hash.toString("hex"));
+const rent = [];
+for (const [what, key, bytes] of [
+  ["The lockbox's code, once for all lockboxes", code(lockboxCode), wasm("tieout").length],
+  ["The gateway's code, once for all pay-in accounts", code(gatewayCode), wasm("gateway").length],
+  ["The collector's code, once for all invoices", code(collectorCode), wasm("collector").length],
+  ["A lockbox: its books, and the journal page being filled", ledgerKey.instance(lockbox)],
+  ["An invoice", ledgerKey.record(lockbox, "Invoice", u64(1))],
+  ["A receipt", ledgerKey.record(lockbox, "Receipt", u64(1))],
+  ["The collector at an invoice's address", ledgerKey.instance(address2)],
+]) {
+  // Whatever it has been paid for already, what four more days would cost, by four.
+  const left = (await liveUntil([key]))[0] - (await server.getLatestLedger()).sequence;
+  const [five, one] = await Promise.all([5, 1].map((days) => lifetimeQuote(pub("stranger"), [key], Math.max(left, 0) + days * 17_280)));
+  rent.push({ what, ...(bytes ? { bytes } : {}), stroops_a_day: (five - one) / 4n });
+  say(`  ..       ${what}: ${money(rent.at(-1).stroops_a_day)} XLM`);
+}
 
 for (const inv of invoices) inv.collector = (await read("invoice", u64(inv.invoice))).collector;
 const record = JSON.parse(json({
   network: PASSPHRASE,
   created: new Date().toISOString(),
   contracts: {
-    lockbox, token, other_token: euroToken, pooled_payer: pooled,
+    lockbox, lockbox_tx: lockboxDeploy.hash, token, other_token: euroToken, pooled_payer: pooled,
     lockbox_code: lockboxCode.toString("hex"), collector_code: collectorCode.toString("hex"),
     pooled_payer_code: pooledCode.toString("hex"),
     gateway, gateway_code: gatewayCode.toString("hex"),
   },
   payin: { invoice: 7, account: made.account, expires: made.expires, days: 90 },
-  gateway_upkeep: {
-    days: KEEP_DAYS, tx: gatewayUpkeep.hash, fee_stroops: gatewayUpkeep.fee,
-    code_quote: { days: QUOTE_DAYS, fee_stroops: gatewayRent },
-  },
+  rent,
   accounts: Object.fromEntries(names.map((n) => [n, pub(n)])),
   deployed_at_ledger: lockboxDeploy.ledger,
   invoices, steps, refused: refusals, checks, snapshot, journal,
-  requests: [
-    { receipt: receipt3, caller: pub("seller"), request: 1 },
-    { receipt: late.value, caller: pub("buyerA"), request: 1 },
-  ],
-  released: [{ tx: stray.hash, index: 0 }],
 }));
 
-chapter(`Paying rent so this lockbox stays readable for ${KEEP_DAYS} days`);
-record.lifetime = JSON.parse(json(await extendAll(k.seller, record, KEEP_DAYS)));
+chapter(`Paying rent so that all of it is there for ${MOST_DAYS} days`);
+record.lifetime = JSON.parse(json(await extendRecorded(k.seller, record, MOST_DAYS)));
 for (const t of record.lifetime.transactions) {
   say(`  ok       ${t.entries} ${t.what} extended, ${money(t.fee_stroops)} XLM\n           ${explorerTx(t.tx)}`);
 }
 
 mkdirSync(EVIDENCE_DIR, { recursive: true });
 writeFileSync(EVIDENCE, JSON.stringify(record, null, 2) + "\n");
+saveUsage(await usageOf(server, steps));
 writeFileSync(new URL("journal.csv", EVIDENCE_DIR), journalCsv(journal));
 // Throwaway testnet keys, kept out of git.
 writeFileSync(new URL("testnet.keys.json", EVIDENCE_DIR), json(Object.fromEntries(names.map((n) => [n, k[n].secret()])), 2));
-buildPage(record);
-updateReadme(record);
+writePages(record);
 
 const fees = steps.reduce((a, s) => a + BigInt(s.fee_stroops), 0n);
 say(`\n${steps.length} transactions, ${refusals.length} refusals, ${checks.length} checks, all as expected.`);
 say(`Network fees for the story: ${money(fees)} XLM. Collection that deployed a collector: ${money(collected.fee)} XLM.`);
-say("Written: evidence/testnet.json, evidence/journal.csv, docs/index.html, and the testnet section of README.md");
+say("Written: evidence/testnet.json, evidence/usage.json, evidence/journal.csv, docs/index.html, docs/TESTNET.md, and the testnet line of README.md");
 say("Check the result at any time without keys: npm run demo");

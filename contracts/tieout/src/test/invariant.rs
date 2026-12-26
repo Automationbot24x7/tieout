@@ -2,18 +2,24 @@
 //!
 //! The model below re-implements the accounting rules, and the journal hash,
 //! in plain Rust. After every step the contract's books and journal hash must
-//! equal the model's, the token balance must equal the books, and the
-//! treasury must hold exactly what was swept.
+//! equal the model's, the token balance must equal the books, the treasury
+//! must hold exactly what was swept, and the seller must have paid exactly
+//! what credit notes gave back. At the end the lockbox must list every
+//! invoice, every proposal that waits and every journal entry.
 
 extern crate std;
 
 use super::{mux, World};
-use crate::{Error, InvoiceStatus};
-use soroban_sdk::{vec, Address, Bytes, BytesN, Env};
+use crate::{Error, InvoiceStatus, Terms};
+use soroban_sdk::{
+    testutils::Ledger as _, token::StellarAssetClient, vec, Address, Bytes, BytesN, Env,
+};
 use std::vec::Vec;
 
 const SEQUENCES: u64 = 1_000;
 const STEPS: u32 = 28;
+/// What the seller has in a wallet of their own to begin with.
+const SELLER_HAS: i128 = 1_000_000;
 
 /// xorshift64*: small, deterministic, and good enough to mix call orders.
 struct Rng(u64);
@@ -36,6 +42,7 @@ impl Rng {
 struct ModelInvoice {
     amount: i128,
     paid: i128,
+    credited: i128,
     cancelled: bool,
     /// Sent to the invoice address and not yet collected.
     waiting: i128,
@@ -47,7 +54,15 @@ impl ModelInvoice {
         if self.cancelled {
             0
         } else {
-            self.amount - self.paid
+            self.amount - self.credited - self.paid
+        }
+    }
+    fn status(&self) -> InvoiceStatus {
+        match (self.cancelled, self.due(), self.paid) {
+            (true, ..) => InvoiceStatus::Cancelled,
+            (_, 0, _) => InvoiceStatus::Paid,
+            (.., 0) => InvoiceStatus::Open,
+            _ => InvoiceStatus::Partial,
         }
     }
 }
@@ -63,16 +78,21 @@ struct Model {
     reserved: i128,
     shortfall: i128,
     swept: i128,
+    /// Paid in by the seller for credit notes.
+    given_back: i128,
     /// Balance changes the contract has not seen yet: stray transfers in,
     /// clawbacks out. The next successful call books the net.
     drift: i128,
+    /// How much of a token that is not the lockbox's own it has passed on.
+    strange: i128,
     /// Proposals awaiting the checker: evidence number, invoice index, amount.
     pending: Vec<(u8, usize, i128)>,
     evidence: u8,
     requests: u64,
     /// Refund requests that went through: receipt, whether the seller asked, number.
     used: Vec<(u64, bool, u64)>,
-    entries: u64,
+    /// The journal: kind, reference, amount, applied, time.
+    entries: Vec<(u8, u64, i128, i128, u64)>,
     hash: [u8; 32],
 }
 
@@ -88,25 +108,29 @@ impl Model {
             reserved: 0,
             shortfall: 0,
             swept: 0,
+            given_back: 0,
             drift: 0,
+            strange: 0,
             pending: Vec::new(),
             evidence: 0,
             requests: 0,
             used: Vec::new(),
-            entries: 0,
+            entries: Vec::new(),
             hash: [0; 32],
         }
     }
 
-    /// One journal entry: 81 bytes, hashed onto the chain.
+    /// One journal entry: 49 bytes, hashed onto the last hash and a number.
     fn note(&mut self, kind: u8, reference: u64, amount: i128, applied: i128) {
-        self.entries += 1;
+        let time = self.env.ledger().timestamp();
+        self.entries.push((kind, reference, amount, applied, time));
         let mut b = Bytes::from_array(&self.env, &self.hash);
-        b.extend_from_array(&self.entries.to_be_bytes());
+        b.extend_from_array(&(self.entries.len() as u64).to_be_bytes());
         b.push_back(kind);
         b.extend_from_array(&reference.to_be_bytes());
         b.extend_from_array(&amount.to_be_bytes());
         b.extend_from_array(&applied.to_be_bytes());
+        b.extend_from_array(&time.to_be_bytes());
         self.hash = self.env.crypto().sha256(&b).to_array();
     }
 
@@ -151,7 +175,8 @@ fn check(w: &World, m: &Model) {
             b.parked,
             b.reserved,
             b.shortfall,
-            b.swept
+            b.swept,
+            b.given_back
         ),
         (
             m.applied,
@@ -159,7 +184,8 @@ fn check(w: &World, m: &Model) {
             m.parked,
             m.reserved,
             m.shortfall,
-            m.swept
+            m.swept,
+            m.given_back
         ),
     );
     assert_eq!(
@@ -175,8 +201,15 @@ fn check(w: &World, m: &Model) {
     );
     assert_eq!(s.balance, w.balance(&w.id()));
     assert_eq!(w.balance(&w.treasury), b.swept);
+    assert_eq!(w.balance(&w.seller), SELLER_HAS - b.given_back);
+    // What the invoices were paid is in the lockbox or in the treasury, but
+    // for what the seller has given back.
+    let paid: i128 = m.invoices.iter().map(|i| i.paid).sum();
+    assert_eq!(paid, b.applied + b.swept - b.given_back);
     assert_eq!(b.receipts as usize, m.receipts.len());
-    assert_eq!((b.entries, b.journal.to_array()), (m.entries, m.hash));
+    assert_eq!(b.invoices as usize, m.invoices.len());
+    assert_eq!(b.entries as usize, m.entries.len());
+    assert_eq!(b.journal.to_array(), m.hash);
 }
 
 fn run(seed: u64) {
@@ -188,29 +221,54 @@ fn run(seed: u64) {
         w.funded(1_000_000),
         w.funded(1_000_000),
     ];
+    w.asset.mint(&w.seller, &SELLER_HAS);
+    let other = w
+        .env
+        .register_stellar_asset_contract_v2(w.maker.clone())
+        .address();
+    let other = StellarAssetClient::new(&w.env, &other);
 
     for _ in 0..STEPS {
+        w.env.ledger().with_mut(|l| l.timestamp += rng.below(9_000));
         let payer = &payers[rng.below(3) as usize];
         let pick = |rng: &mut Rng, m: &Model| rng.below(m.invoices.len().max(1) as u64) as usize;
-        match rng.below(17) {
-            // create an invoice, sometimes for a pooled customer
+        match rng.below(19) {
+            // create an invoice, or two in one call, sometimes for a pooled customer
             0 | 1 => {
-                let id = m.invoices.len() as u64 + 1;
-                let amount = rng.amount(1_000);
-                let sub = if rng.below(2) == 0 {
-                    Some(rng.next())
+                let first = m.invoices.len() as u64 + 1;
+                let mut list = vec![&w.env];
+                for invoice in first..=first + rng.below(2) {
+                    let sub = if rng.below(2) == 0 {
+                        Some(rng.next())
+                    } else {
+                        None
+                    };
+                    list.push_back(Terms {
+                        invoice,
+                        amount: rng.amount(1_000),
+                        customer: mux(payer, sub),
+                    });
+                }
+                let addresses = if list.len() == 1 {
+                    let t = list.get_unchecked(0);
+                    vec![
+                        &w.env,
+                        w.lockbox.create_invoice(&t.invoice, &t.amount, t.customer),
+                    ]
                 } else {
-                    None
+                    w.lockbox.create_many(&list)
                 };
-                let address = w.lockbox.create_invoice(&id, &amount, mux(payer, sub));
                 m.book();
-                m.invoices.push(ModelInvoice {
-                    amount,
-                    paid: 0,
-                    cancelled: false,
-                    waiting: 0,
-                    address,
-                });
+                for (terms, address) in list.iter().zip(addresses.iter()) {
+                    m.invoices.push(ModelInvoice {
+                        amount: terms.amount,
+                        paid: 0,
+                        credited: 0,
+                        cancelled: false,
+                        waiting: 0,
+                        address,
+                    });
+                }
             }
             // pay link
             2 | 3 if !m.invoices.is_empty() => {
@@ -427,6 +485,53 @@ fn run(seed: u64) {
                     );
                 }
             }
+            // take something off an invoice; what was paid for it is owed back
+            16 if !m.invoices.is_empty() => {
+                let i = pick(&mut rng, &m);
+                let id = i as u64 + 1;
+                let inv = &m.invoices[i];
+                let left = inv.amount - inv.credited;
+                // Sometimes one more than there is to take off.
+                let more = rng.amount(left as u64 + 1);
+                let total = inv.credited + more;
+                let credit = more - more.min(inv.due());
+                let possible = more <= left && credit <= inv.paid;
+                // The seller allows for exactly that, for one less, or for more.
+                let limit = credit - 1 + rng.below(3) as i128 * rng.amount(200);
+                let result = w.lockbox.try_credit_note(&id, &total, &limit);
+                if !possible {
+                    assert_eq!(result, Err(Ok(Error::InvalidAmount)));
+                } else if limit < credit {
+                    assert_eq!(result, Err(Ok(Error::LimitExceeded)));
+                } else {
+                    assert_eq!(result, Ok(Ok(credit)));
+                    m.book();
+                    let inv = &mut m.invoices[i];
+                    inv.credited = total;
+                    inv.paid -= credit;
+                    inv.cancelled |= total == inv.amount;
+                    if credit > 0 {
+                        m.credits += credit;
+                        m.given_back += credit;
+                        m.receipts.push(credit);
+                        m.note(9, id, credit, 0);
+                    }
+                }
+            }
+            // another token arrives by mistake and goes to the treasury
+            17 => {
+                let amount = rng.below(3) as i128;
+                other.mint(&w.id(), &amount);
+                let result = w.lockbox.try_sweep_other(&other.address);
+                if amount > 0 {
+                    assert_eq!(result, Ok(Ok(amount)));
+                    m.book();
+                    m.strange += amount;
+                } else {
+                    assert_eq!(result, Err(Ok(Error::NothingToSweep)));
+                }
+                assert_eq!(other.balance(&w.treasury), m.strange);
+            }
             // cancel, or close the period
             _ if !m.invoices.is_empty() => {
                 let i = pick(&mut rng, &m);
@@ -463,9 +568,9 @@ fn run(seed: u64) {
     // Every invoice agrees with the model, and no invoice is over-applied.
     for (i, mi) in m.invoices.iter().enumerate() {
         let inv = w.lockbox.invoice(&(i as u64 + 1));
-        assert_eq!(inv.paid, mi.paid);
-        assert!(inv.paid <= inv.amount);
-        assert_eq!(inv.status == InvoiceStatus::Cancelled, mi.cancelled);
+        assert_eq!((inv.paid, inv.credited), (mi.paid, mi.credited));
+        assert!(inv.paid + inv.credited <= inv.amount);
+        assert_eq!(inv.status, mi.status());
         assert_eq!(w.lockbox.uncollected(&(i as u64 + 1)), mi.waiting);
     }
     // Every receipt's remaining credit agrees, and they sum to the credits bucket.
@@ -475,6 +580,17 @@ fn run(seed: u64) {
         total += credit;
     }
     assert_eq!(total, w.lockbox.status().books.credits);
+    // And whoever has seen nothing of all this can read it back.
+    let listed: Vec<u64> = w.lockbox.invoices(&0).iter().collect();
+    assert!(listed.into_iter().eq(1..=m.invoices.len() as u64));
+    let waiting = w.lockbox.proposals().iter();
+    let waiting: Vec<_> = waiting.map(|p| (p.tx, p.invoice, p.amount)).collect();
+    let pending = m.pending.iter();
+    let pending: Vec<_> = pending
+        .map(|(n, i, amount)| (evidence(&w, *n), *i as u64 + 1, *amount))
+        .collect();
+    assert_eq!(waiting, pending);
+    assert_eq!(w.journal(), m.entries);
 }
 
 // Four tests so the sequences run on four threads.
