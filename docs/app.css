@@ -15,7 +15,9 @@
 #loading, #fatal { margin-block: 32px; font-size: 16px; }
 .grid { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(320px, 1fr); gap: var(--gutter); align-items: start; }
 .panel, .balances, .sheet, .checked { padding: var(--pad); border: 1px solid var(--line); background: var(--paper); }
-.panel + .panel { margin-top: var(--gutter); }
+.grid > aside, .grid.wide > div { display: flex; flex-direction: column; gap: var(--gutter); }
+/* Without a wallet nothing else in that column works, so choosing one comes first. */
+#who:not(:has(.wallet)) { order: -1; }
 details.panel { padding-block: 6px; }
 details.panel[open] { padding-bottom: var(--pad); }
 .panel details:not(.tools details) { margin-top: 12px; border-top: 1px solid var(--line); }
@@ -23,6 +25,8 @@ details.panel[open] { padding-bottom: var(--pad); }
 .wallet { padding: 10px 0; margin-top: 8px; border-top: 1px solid var(--line); font-size: 14px; }
 .wallet b { margin-right: 6px; }
 .wallet a { display: block; margin-top: 4px; }
+#pay .wallet b { display: block; }
+#pay .wallet a { display: inline; }
 .wallet + .wallet { margin-top: 0; }
 .case { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 4px; }
 
@@ -70,7 +74,7 @@ fieldset { border: 0; padding: 0; margin: 16px 0; }
 .lede { margin: 0; font-size: 16px; color: var(--soft); }
 #open-form, #finder, #new-form, #pay { border-top: 4px solid var(--blue); }
 #o-asset { margin-top: 8px; }
-#o-go { flex: 1; }
+#o-go, #new-form .go { flex: 1; }
 #known p { font-size: 14px; }
 
 /* Account identity and balances */
@@ -84,10 +88,10 @@ fieldset { border: 0; padding: 0; margin: 16px 0; }
 .tile { padding: 12px 16px; text-align: right; }
 .tile + .tile { border-left: 1px solid var(--line); }
 .tile span { font-size: 14px; font-weight: 600; }
-.tile b { display: block; font: 700 clamp(22px, 2.05vw, 29px)/1.25 var(--mono); letter-spacing: -.04em; }
+.tile b { display: block; font: 700 clamp(22px, 2.05vw, 29px)/1.25 var(--mono); letter-spacing: -.04em; border-bottom: var(--double) transparent; }
 .tile small { display: block; }
 .tile:first-child { background: var(--wash); color: var(--deep); }
-.tile:last-child b { width: fit-content; max-width: 100%; margin-left: auto; border-bottom: var(--double) var(--blue); }
+.tile:last-child b { width: fit-content; max-width: 100%; margin-left: auto; border-color: var(--blue); }
 #money-actions:not(:empty) { padding: 10px 16px; border-top: 1px solid var(--line); }
 #money-actions { margin: 0; }
 #tie-line { flex: 1 1 540px; min-width: 0; padding: 10px 16px; border-top: 1px solid var(--line); margin: 0; }
@@ -115,9 +119,7 @@ fieldset { border: 0; padding: 0; margin: 16px 0; }
 .tools details button { display: block; width: max-content; max-width: 165px; margin: 6px 0 0 auto; }
 #credits, #strays { border-top: 3px solid var(--warn); }
 #books td.mono { min-width: 18ch; overflow-wrap: anywhere; }
-#new-form { display: grid; grid-template-columns: 1fr auto; align-items: center; font-size: 14px; }
-#new-form > :not(h2, .row) { grid-column: 1 / -1; }
-#new-form > .row { grid-column: 2; grid-row: 1; margin: 0; }
+#new-form { font-size: 14px; }
 #new-form .small-print { line-height: 1.4; margin-top: 6px; }
 
 /* The status bar is the only control that follows the viewport. */
@@ -150,7 +152,7 @@ fieldset { border: 0; padding: 0; margin: 16px 0; }
 .sheet-top, .due { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .eyebrow { font: 700 13px/1.4 var(--mono); color: var(--soft); text-transform: uppercase; letter-spacing: .055em; margin: 0; }
 #title { font-size: 32px; margin-top: 3px; }
-.stamp { border: 2px solid; padding: 6px 10px; font: 700 16px/1.2 var(--mono); text-transform: uppercase; max-width: 50%; }
+.stamp { border: 2px solid; padding: 6px 10px; font: 700 16px/1.2 var(--mono); text-transform: uppercase; max-width: 65%; }
 .stamp.open { color: var(--warn); background: var(--caution); }
 .stamp.paid { background: var(--wash); color: var(--deep); }
 .stamp.off { background: var(--bad); color: var(--paper); }
@@ -182,6 +184,7 @@ fieldset { border: 0; padding: 0; margin: 16px 0; }
 .pay-side .go { flex: 1 1 auto; }
 .pay-side .row > input { flex: 1 1 160px; }
 #payin .payto { flex-direction: column-reverse; }
+#payin .payto > :last-child { align-self: stretch; }
 #payin .small { font-size: 13px; }
 .checked { border-left: 3px solid var(--blue); }
 .sheet:has(.off), #invoice:has(.off) #pay { border-top: 6px solid var(--bad); }
@@ -225,6 +228,7 @@ fieldset { border: 0; padding: 0; margin: 16px 0; }
   .terms dt { font-size: 13px; }
   .tile span { font-size: 13px; }
   .tile small { font-size: 12px; }
+  #credits :is(th, td) { padding-inline: 4px; }
   #money-actions, #money-actions button { flex: auto; }
   .fields input:not([type="radio"]), .find input, textarea, select, .pay-side input { font-size: 16px; }
 }

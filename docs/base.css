@@ -120,7 +120,7 @@ button, .button {
   font: 600 15px/1.3 var(--sans);
   text-decoration: none;
   text-align: center;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 .go { background: var(--blue); }
 button:hover:enabled, .button:hover { color: var(--reverse); background: var(--deep); }

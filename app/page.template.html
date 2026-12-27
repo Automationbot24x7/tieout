@@ -125,6 +125,7 @@
     <dl class="route-notes">
       <div><dt>Before payment</dt><dd>The invoice number, amount and customer determine the address. Nothing is deployed there yet.</dd></div>
       <div><dt>On collection</dt><dd>Anyone can collect. The lockbox books the increase in its balance and sets any excess aside for the named customer.</dd></div>
+      <div><dt>From an exchange</dt><dd>An exchange can only pay an ordinary account. Each invoice's page can make one that nobody can sign for and that passes money on to that invoice only.</dd></div>
       <div><dt>On transfer to the treasury</dt><dd>Anyone can send the applied amount on. It can only go to the treasury fixed when the lockbox was deployed.</dd></div>
     </dl>
   </section>
@@ -215,7 +216,7 @@ npm run fresh        # the whole recorded story again, from new accounts</pre>
       <li><b>Paying from an exchange takes an extra account, and that account has limits.</b> An invoice address is a contract address, which an exchange withdrawal cannot name. Each invoice's page can make a pay-in address for it: an ordinary account that nothing can sign for and that passes money on to that invoice only. It keeps up to 2 XLM for good, it works for 90 days by default, and money that is in it after that is stuck. It was run on testnet with ordinary payments; no exchange took part.</li>
       <li><b>It does not know what was agreed.</b> A buyer can check that an address matches the terms they were given. Money sent to an address for terms the seller never recorded is not a payment; anyone can send it back to the customer that address was derived for.</li>
       <li><b>It does not stop an issuer.</b> A clawback is booked as a shortfall and blocks money leaving until someone covers it. It is not prevented.</li>
-      <li><b>It has not been audited</b>, and holds test money on testnet only. <a href="https://github.com/Automationbot24x7/tieout/blob/main/docs/LIMITS.md">The full list of limits</a>.</li>
+      <li><b>It has not been audited.</b> It holds test money on testnet only. <a href="https://github.com/Automationbot24x7/tieout/blob/main/docs/LIMITS.md">The full list of limits</a>.</li>
     </ul>
   </section>
 
