@@ -212,8 +212,14 @@ async function build() {
   return programs;
 }
 
-/** Runs tests with one break in force, until one fails. Returns that test's name, or null if all passed. */
-function firstFailure(program, n, worker, args, threads) {
+/**
+ * Runs tests with one break in force, until one fails. Returns that test's
+ * name, or null if all passed. A break can also keep the tests going for ever:
+ * one leaves the journal without a last page, and they read on until the
+ * computer has no memory left. So a run is stopped after `limit` milliseconds,
+ * and tests that do not end count as having noticed.
+ */
+function firstFailure(program, n, worker, args, threads, limit) {
   // The SDK writes a snapshot of each test's ledger where the test runs, so each worker has a place of its own.
   const cwd = join(COPY, "run", String(worker));
   mkdirSync(cwd, { recursive: true });
@@ -224,7 +230,8 @@ function firstFailure(program, n, worker, args, threads) {
       const name = /^test (\S+)(?: - should panic)? \.\.\. FAILED/.exec(line)?.[1];
       if (name && !failed) { failed = name.replace(/^test::/, ""); run.kill(); }
     });
-    run.on("close", (code) => done(failed ?? (code === 0 ? null : "the tests stopped")));
+    const timer = setTimeout(() => { failed ??= "the tests never end"; run.kill(); }, limit);
+    run.on("close", (code) => { clearTimeout(timer); done(failed ?? (code === 0 ? null : "the tests stopped")); });
   });
 }
 
@@ -240,18 +247,20 @@ const started = Date.now();
 prepare();
 console.log(`${breaks.length} breaks in ${CONTRACTS.length} contracts. Building them into one copy.`);
 const programs = await build();
+let limit = 60_000;
 for (const contract of CONTRACTS) {
-  const failed = await firstFailure(programs[contract], 0, 0, [], 4);
+  const from = Date.now(), failed = await firstFailure(programs[contract], 0, 0, [], 4, 3_600_000);
   if (failed) throw new Error(`With no break in force, ${contract} fails ${failed}.`);
+  limit = Math.max(limit, 10 * (Date.now() - from));
 }
 console.log(`Built, and with none in force every test passes: ${Math.round((Date.now() - started) / 1000)} seconds.`);
 
 const numbered = breaks.map((b, i) => ({ ...b, n: i + 1, by: null }));
 const width = Math.max(2, Math.floor(availableParallelism() / 2));
-await each(numbered, width, async (b, worker) => { b.by = await firstFailure(programs[b.contract], b.n, worker, ["--skip", "invariant"], 1); });
+await each(numbered, width, async (b, worker) => { b.by = await firstFailure(programs[b.contract], b.n, worker, ["--skip", "invariant"], 1, limit); });
 // The random sequences take longest, so only what the other tests missed is run through them.
 await each(numbered.filter((b) => !b.by && b.contract === "tieout"), Math.max(1, Math.floor(width / 3)),
-  async (b, worker) => { b.by = await firstFailure(programs.tieout, b.n, worker, ["invariant"], 4); });
+  async (b, worker) => { b.by = await firstFailure(programs.tieout, b.n, worker, ["invariant"], 4, limit); });
 
 const name = (b) => `${b.contract}, ${b.fn}: ${b.what}`;
 if (all) for (const b of numbered) console.log(`  ${b.by ? "noticed" : name(b) in SAME ? "same   " : "MISSED "} contracts/${b.contract}/src/lib.rs:${b.line}  ${b.fn}: ${b.what}${b.by ? `  <- ${b.by}` : ""}`);

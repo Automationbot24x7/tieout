@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 372" width="1024" height="372" role="img" aria-labelledby="t">
+  <title id="t">How money reaches the books: from a wallet or an exchange, through the invoice's own address, into the lockbox, and on to the seller or back to the customer</title>
+  <style>
+    text { text-anchor: middle; font: 16px "Segoe UI", -apple-system, BlinkMacSystemFont, Arial, sans-serif; fill: #4f5d74; }
+    .name { font: 700 20px "Helvetica Neue", Arial, sans-serif; fill: #111b33; }
+    .says { font-weight: 600; fill: #111b33; stroke: #eff4ff; stroke-width: 7px; stroke-linejoin: round; paint-order: stroke; }
+    .side { text-anchor: start; }
+    .back { fill: #cad8f9; }
+    .slip { fill: #fff; stroke: #111b33; stroke-width: 1.6; }
+    .route { fill: none; stroke: #1744d9; stroke-width: 3; }
+  </style>
+  <defs>
+    <pattern id="squares" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20 0H0V20" fill="none" stroke="#cad8f9"/></pattern>
+  </defs>
+  <path d="M0 0H1024V372H0Z" fill="#eff4ff"/>
+  <path d="M0 0H1024V372H0Z" fill="url(#squares)"/>
+
+  <path class="route" d="M182 94H287M278 85l9 9-9 9"/>
+  <text class="says" x="233" y="80">plain token</text>
+  <text class="says" x="233" y="118">transfer</text>
+  <path class="route" d="M182 282H287M278 273l9 9-9 9"/>
+  <text class="says" x="233" y="268">ordinary</text>
+  <text class="says" x="233" y="306">payment</text>
+  <path class="route" d="M401 232V153M392 162l9-9 9 9"/>
+  <text class="says side" x="418" y="188">passed on,</text>
+  <text class="says side" x="418" y="208">by anyone</text>
+  <path class="route" d="M512 94H617M608 85l9 9-9 9"/>
+  <text class="says" x="565" y="80">collected,</text>
+  <text class="says" x="565" y="118">by anyone</text>
+  <path class="route" d="M709 144V229M700 220l9 9 9-9"/>
+  <text class="says side" x="726" y="184">what was</text>
+  <text class="says side" x="726" y="204">owed</text>
+  <path class="route" d="M907 144V229M898 220l9 9 9-9"/>
+  <text class="says side" x="924" y="184">what was</text>
+  <text class="says side" x="924" y="204">too much</text>
+
+  <path class="back" d="M34 50H188V150H34ZM34 238H188V338H34ZM296 50H498L518 70V150H296ZM296 238H518V338H296ZM626 50H1002V150H626ZM626 238H804V338H626ZM824 238H1002V338H824Z"/>
+  <path class="slip" d="M28 44H182V144H28Z"/>
+  <text class="name" x="105" y="101">Buyer's wallet</text>
+  <path class="slip" d="M28 232H182V332H28Z"/>
+  <text class="name" x="105" y="289">Exchange</text>
+
+  <path d="M290 44H492L512 64V144H290Z" fill="#1744d9"/>
+  <path d="M492 44V64H512Z" fill="#9dbaff"/>
+  <text class="name" x="401" y="82" style="fill:#fff">Invoice's address</text>
+  <text x="401" y="107" style="fill:#e9efff">nothing deployed</text>
+  <text x="401" y="127" style="fill:#e9efff">there yet</text>
+  <path class="slip" d="M290 232H512V332H290Z"/>
+  <text class="name" x="401" y="270">Pay-in account</text>
+  <text x="401" y="295">nobody can</text>
+  <text x="401" y="315">sign for it</text>
+
+  <path class="slip" d="M620 44H996V144H620Z"/>
+  <text class="name" x="808" y="82">Lockbox</text>
+  <text x="808" y="108">its books always equal its balance</text>
+  <path d="M684 121H932M684 126H932" stroke="#1744d9" stroke-width="2"/>
+  <path class="slip" d="M620 232H798V332H620Z"/>
+  <text class="name" x="709" y="270">Seller's treasury</text>
+  <text x="709" y="295">fixed when the</text>
+  <text x="709" y="315">lockbox was made</text>
+  <path class="slip" d="M818 232H996V332H818Z"/>
+  <text class="name" x="907" y="270">The customer</text>
+  <text x="907" y="295">the address</text>
+  <text x="907" y="315">was made for</text>
+</svg>

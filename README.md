@@ -12,9 +12,9 @@ In TieOut **every invoice has an address of its own**, worked out from the invoi
 
 Built for Stellar Hacks: Full Orbit, December 2026. It runs on Stellar's testnet with test money and has not been audited.
 
-## Try it
+## How to run it
 
-You need Node 22.12 or newer, and no wallet, no keys and no Rust.
+You need Node 22.12 or newer, and no wallet, no keys and no Rust. No environment variable has to be set.
 
 ```
 npm install
@@ -44,15 +44,7 @@ To check instead of trying: `npm run demo` compares the lockbox recorded on test
 
 ## How it works
 
-```mermaid
-flowchart LR
-  B[Buyer's wallet] -- "plain token transfer" --> A["Invoice's address<br>nothing deployed there yet"]
-  E[Exchange] -- "ordinary payment" --> P["Pay-in account<br>nobody can sign for it"]
-  P -- "passed on, by anyone" --> A
-  A -- "collected, by anyone" --> L["Lockbox<br>its books always equal its balance"]
-  L -- "what was owed" --> T["Seller's treasury<br>fixed when the lockbox was made"]
-  L -- "what was too much" --> R["The customer<br>the address was made for"]
-```
+![A buyer's wallet sends a plain token transfer to the invoice's address, where nothing is deployed yet. An exchange sends an ordinary payment to a pay-in account that nobody can sign for, and anyone can pass it on to the invoice's address. From there anyone can collect it into the lockbox, whose books always equal its balance. What was owed goes to the seller's treasury, fixed when the lockbox was made. What was too much goes back to the customer the address was made for.](docs/img/how-it-works.svg)
 
 A contract's address on Stellar is a hash, known before the contract is there, and Stellar's asset contracts hold a balance for an address whether or not anything is. So the lockbox gives each invoice the address at which it *would* deploy a small contract if it were told the invoice's number, amount and customer, and the buyer can pay first. Whoever collects has the lockbox deploy that contract, which can do one thing: hand its balance to the lockbox. The lockbox books what its own balance grew by. There is no admin key and no upgrade. [The whole story, call by call](docs/HOW-IT-WORKS.md).
 
@@ -61,7 +53,7 @@ A contract's address on Stellar is a hash, known before the contract is there, a
 A contract on Stellar is not called when somebody sends it a token, and it cannot read the event that carries a memo or a customer's number. So where invoices share an address and differ in a number, somebody off chain has to read the number and say what was paid. TieOut makes the address itself the reference, and three things follow:
 
 - **Nobody's word stands between a payment and its invoice.** The seller's computer can be off, lost or dishonest, and the invoice is still paid.
-- **An exchange can pay a contract.** The [gateway](contracts/gateway/src/lib.rs) behind the pay-in accounts is separate from the lockbox, and gives any contract on Stellar an address that takes ordinary payments, with no one holding a key.
+- **An ordinary payment can reach a contract**, though it cannot name a contract's address. It is what an exchange sends. The [gateway](contracts/gateway/src/lib.rs) behind the pay-in accounts is separate from the lockbox, and gives any contract on Stellar an address that takes such payments, with no one holding a key.
 - **A buyer can check an address before paying it**, down to whether the contract behind it was ever anything else.
 
 Addresses worked out before deployment are an old idea on other chains. [Who else does what, and what they do better](docs/COMPARED.md).

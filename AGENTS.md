@@ -97,7 +97,7 @@ If the faucet or the server is rate-limiting, run it again; every run starts fro
 
 Runs `cargo test`. It needs a stable Rust toolchain and nothing else: the tests load the collector and the pooled payer from `wasm/`, the same files that are deployed. Expected: `93 passed; 0 failed` for the lockbox, `17 passed; 0 failed` for the gateway and `3 passed; 0 failed` for the collector. The two helper contracts, which have no tests of their own, report 0.
 
-### `npm run mutants` (up to an hour, needs Rust)
+### `npm run mutants` (six minutes on twelve cores, up to an hour on two, needs Rust)
 
 Checks the tests. It copies the three contracts to `target/mutants/`, breaks every guard, signature check, sum, comparison, storage write and event in every way its rules know, compiles all 536 breaks into one build with a switch, and runs the contract tests once for each. The last line should read `530 of 536 breaks noticed by a test, 6 that change nothing, 0 missed`, with exit code 0. Those that change nothing are named in `SAME` in `app/mutants.mjs`, each with the reason, and it is an error if a test does notice one of them. `npm run mutants -- --all` lists every break with the test that noticed it.
 

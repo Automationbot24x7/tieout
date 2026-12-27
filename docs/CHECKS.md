@@ -28,7 +28,7 @@ None of them needs a key, a wallet or an account. Those that send anything send 
 | `npm run collect -- <lockbox>` | Books whatever has arrived for a lockbox's invoices, from an account made on the spot that has no authority over anything. `--watch` keeps doing it | seconds | network |
 | `npm run extend` | Pays to keep the recorded lockbox's storage alive. Anyone can | seconds | network |
 | `npm run test:contracts` | 113 contract tests: 93 of the lockbox, among them 1,000 random call sequences against an independent model, 17 of the gateway, two of which run a payment through all three contracts, and 3 of the collector | three minutes the first time | Rust |
-| `npm run mutants` | Breaks the contracts on purpose, in 536 places one at a time, and checks that a test notices each | up to an hour | Rust |
+| `npm run mutants` | Breaks the contracts on purpose, in 536 places one at a time, and checks that a test notices each | six minutes on twelve cores, up to an hour on two | Rust |
 | `npm run build` | Rebuilds the contracts into `wasm/` | a minute | Rust, Stellar CLI |
 
 If testnet has been wiped since the record was made, `demo` says so and points to `fresh`, which depends on nothing that existed before. `invoice`, `collect` and `extend` have nothing to look at then. The others upload the contracts' code themselves if it is no longer there.
