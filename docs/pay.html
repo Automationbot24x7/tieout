@@ -5,19 +5,22 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Invoice · TieOut</title>
 <meta name="description" content="One TieOut invoice on Stellar testnet: checked in your browser, payable from your own wallet.">
+<link rel="icon" type="image/svg+xml" href="./favicon.svg">
+<link rel="stylesheet" href="./base.css">
 <link rel="stylesheet" href="./app.css">
 </head>
-<body>
+<body class="pay">
 <main>
   <header class="mast">
     <a class="brand" href="./">Tie<i>Out</i></a>
+    <p class="notice soft">Test money on testnet only. Not audited.</p>
     <nav>
       <a href="./desk.html">Seller's desk</a>
       <a href="./#limits">Limits</a>
     </nav>
   </header>
 
-  <div id="finder" class="panel find" style="max-width: 640px; margin-top: 28px" hidden>
+  <div id="finder" class="panel find" hidden>
     <h2>Open an invoice</h2>
     <p class="soft">Every TieOut invoice lives on a lockbox contract. Give the lockbox and the invoice number, or open a lockbox of your own at the <a href="./desk.html">seller's desk</a>.</p>
     <form id="find-form">
@@ -25,7 +28,7 @@
       <input id="f-lockbox" name="lockbox" required pattern="C[A-Z2-7]{55}" autocomplete="off" spellcheck="false">
       <label for="f-invoice">Invoice number</label>
       <input id="f-invoice" name="invoice" required pattern="[0-9]{1,20}" inputmode="numeric" value="1">
-      <div class="row" style="margin-top: 14px"><button class="go">Open it</button></div>
+      <div class="row"><button class="go">Open it</button></div>
     </form>
   </div>
 
@@ -33,57 +36,54 @@
   <div id="fatal" class="oops" role="alert" hidden></div>
 
   <div class="grid" id="invoice" hidden>
-    <div>
-      <article class="sheet">
-        <div class="sheet-top">
-          <div>
-            <p class="eyebrow">Invoice · Stellar testnet</p>
-            <h1 id="title"></h1>
-          </div>
-          <span class="stamp" id="stamp"></span>
+    <article class="sheet">
+      <div class="sheet-top">
+        <div>
+          <p class="eyebrow">Invoice · Stellar testnet</p>
+          <h1 id="title"></h1>
         </div>
-        <p class="note soft" id="note" hidden></p>
-        <div class="due"><b id="due"></b><span id="due-label"></span></div>
-        <p class="soft" id="due-line"></p>
-        <dl class="terms" id="terms"></dl>
-        <div class="payto">
-          <div class="qr" id="qr" role="img" aria-label="QR code of the address to pay"></div>
-          <div>
-            <p class="eyebrow" id="payto-label">This invoice's own address</p>
-            <p id="address"></p>
-            <div class="row no-print" id="address-tools">
-              <button class="quiet small" id="copy">Copy address</button>
-              <button class="quiet small" id="share">Copy link to this invoice</button>
-              <button class="quiet small" id="print">Print</button>
-            </div>
-          </div>
-        </div>
-        <p class="soft" id="payin-line" style="font-size: 14px; margin: 14px 0 0" hidden></p>
-      </article>
-
-      <div class="checked">
-        <h2>Checked in your browser, not taken on trust</h2>
-        <p class="soft" style="font-size: 14px">This page reads the invoice from the lockbox named in its link, works the address out again from those terms, and compares the code on chain with the published files. The address is shown only once every comparison has been made and has passed.</p>
-        <ul class="checks" id="checks"><li><span class="tag wait">…</span><span>Checking</span></li></ul>
+        <span class="stamp" id="stamp"></span>
       </div>
-    </div>
+      <div class="due"><b id="due"></b><span id="due-label"></span></div>
+      <p class="soft" id="due-line"></p>
+      <div class="payto">
+        <div class="qr" id="qr" role="img" aria-label="QR code of the address to pay"></div>
+        <div>
+          <p class="eyebrow" id="payto-label">This invoice's own address</p>
+          <p id="address"></p>
+          <div class="row no-print" id="address-tools">
+            <button class="quiet small" id="copy">Copy address</button>
+            <button class="quiet small" id="share">Copy link to this invoice</button>
+            <button class="quiet small" id="print">Print</button>
+          </div>
+        </div>
+      </div>
+      <p class="soft" id="payin-line" hidden></p>
+      <p class="note soft" id="note" hidden></p>
+      <dl class="terms" id="terms"></dl>
+    </article>
 
     <aside class="pay-side">
       <div class="panel" id="pay"></div>
       <div class="panel" id="payin" hidden></div>
       <details class="panel" id="wrong" hidden>
         <summary>Sent the wrong currency?</summary>
-        <p class="soft" style="font-size: 14px" id="w-line"></p>
-        <div class="row"><input id="w-asset" placeholder="XLM or CODE:ISSUER" aria-label="The currency you sent" autocomplete="off" spellcheck="false" style="flex: 1; min-width: 0; font: inherit; padding: 6px 8px"></div>
+        <p class="soft" id="w-line"></p>
+        <div class="row"><input id="w-asset" placeholder="XLM or CODE:ISSUER" aria-label="The currency you sent" autocomplete="off" spellcheck="false"></div>
         <div id="w-found" role="status"></div>
       </details>
       <div class="panel">
         <h2>What happens to the money</h2>
-        <p style="font-size: 14px">Your transfer lands at an address where no contract exists yet. Anyone can then ask the lockbox to collect it: it deploys a tiny contract there, pulls the balance in, and books what its own balance grew by against this invoice.</p>
-        <p style="font-size: 14px" id="refund-line"></p>
-        <p style="font-size: 14px" class="soft">Test money on testnet only. Not audited.</p>
+        <p>Your transfer lands at an address where no contract exists yet. Anyone can then ask the lockbox to collect it: it deploys a tiny contract there, pulls the balance in, and books what its own balance grew by against this invoice.</p>
+        <p id="refund-line"></p>
       </div>
     </aside>
+
+    <div class="checked">
+      <h2>Checked in your browser, not taken on trust</h2>
+      <p class="soft">This page reads the invoice from the lockbox named in its link, works the address out again from those terms, and compares the code on chain with the published files. The address is shown only once every comparison has been made and has passed.</p>
+      <ul class="checks" id="checks"><li><span class="tag wait">…</span><span>Checking</span></li></ul>
+    </div>
   </div>
 
   <footer>TieOut is a hackathon project on Stellar testnet. <a href="./">How it works, and the recorded run</a>.</footer>
@@ -377,7 +377,7 @@ function drawPay() {
           await connect((await testWallets(S, desk, [3]))[0]);
         }),
         button("Connect Varial (Freighter)", "quiet", async () => connect(await varial(desk.passphrase)))),
-      el("p", { class: "soft", style: "font-size: 13px; margin-top: 12px", text: "The test wallet is made here, funded with test XLM by the testnet faucet and kept in this browser. It is the one the seller's desk calls a customer." }));
+      el("p", { class: "soft small-print", text: "The test wallet is made here, funded with test XLM by the testnet faucet and kept in this browser. It is the one the seller's desk calls a customer." }));
   }
 
   const connected = el("div", { class: "wallet" },
@@ -437,7 +437,7 @@ function drawPay() {
       change),
     other,
     holding.length ? el("div", { class: "heads-up", text: `${money(heldAll())} more is already at this invoice's pay-in address, and is not asked for again. Anyone can pass it on, below.` }) : null,
-    inv.waiting > 0n ? el("p", { class: "soft", style: "font-size: 13px; margin-top: 12px" },
+    inv.waiting > 0n ? el("p", { class: "soft small-print" },
       `${money(inv.waiting)} already at the address has not been collected yet. `, button("Collect it now", "quiet small", collect)) : null);
 }
 
@@ -539,7 +539,7 @@ async function findLane() {
 // replace. So the address can be given by hand. It is made once, so drawing the panel again
 // leaves what is typed in it alone.
 const lookUp = (() => {
-  const box = el("input", { placeholder: "G…", "aria-label": "A pay-in address you sent to", spellcheck: "false", style: "flex: 1; min-width: 0; font: inherit; padding: 6px 8px" });
+  const box = el("input", { placeholder: "G…", "aria-label": "A pay-in address you sent to", spellcheck: "false" });
   const go = el("button", { class: "quiet small", text: "Look for it" });
   go.addEventListener("click", () => {
     const account = box.value.trim();
@@ -548,9 +548,9 @@ const lookUp = (() => {
     url.searchParams.set("payin", account);
     location.href = url.href;
   });
-  return el("details", { id: "look-up", style: "margin-top: 12px; font-size: 14px" },
+  return el("details", { id: "look-up" },
     el("summary", { text: "Sent to a pay-in address that is not shown here?" }),
-    el("p", { class: "soft", style: "font-size: 13px", text: "Paste the address you sent to. If it has a route to this invoice and holds money, this page will offer to pass it on, whatever else is true of the account." }),
+    el("p", { class: "soft small-print", text: "Paste the address you sent to. If it has a route to this invoice and holds money, this page will offer to pass it on, whatever else is true of the account." }),
     el("div", { class: "row" }, box, go));
 })();
 
@@ -568,9 +568,9 @@ function drawLane() {
   if (!laneKnown) {
     line.hidden = true;
     return fill(laneBox, el("h2", { text: "Paying from an exchange?", tabindex: "-1" }),
-      el("p", { class: "soft", style: "font-size: 14px", text: `This invoice's pay-in address could not be read just now (${laneUnread}). The invoice can still be paid at its own address. This page goes on trying.` }));
+      el("p", { class: "soft", text: `This invoice's pay-in address could not be read just now (${laneUnread}). The invoice can still be paid at its own address. This page goes on trying.` }));
   }
-  const why = el("p", { style: "font-size: 14px", text: "An exchange, and some wallets, can only send to an ordinary account address, one that starts with G. This invoice's own address is a contract address. A pay-in address is an ordinary account that nothing can sign for and that can pass money on to this invoice and nowhere else." });
+  const why = el("p", { text: "An exchange, and some wallets, can only send to an ordinary account address, one that starts with G. This invoice's own address is a contract address. A pay-in address is an ordinary account that nothing can sign for and that can pass money on to this invoice and nowhere else." });
   const title = el("h2", { text: "Paying from an exchange?", tabindex: "-1" });
 
   const passOn = async (account, say) => {
@@ -588,7 +588,7 @@ function drawLane() {
   const waiting = [...holding.flatMap((l) => [
     el("div", { class: l.usable ? "heads-up" : "oops", role: l.usable ? "status" : "alert",
       text: `${money(l.held)} has arrived at pay-in account ${short(l.account)}. It reaches the invoice when someone passes it on, and anyone can. That has to happen before about ${when(l.until)}: after that it cannot be moved.` }),
-    el("div", { class: "row", style: "margin: 10px 0 14px" }, laneButton("Pass it on and collect", "go", (say) => passOn(l.account, say))),
+    el("div", { class: "row" }, laneButton("Pass it on and collect", "go", (say) => passOn(l.account, say))),
   ]), ...stuck.map((l) => el("div", { class: "oops", role: "alert", text: `${money(l.stranded)} is in a pay-in account ${l.why}, ${short(l.account)}. Nobody can move it, so it does not count as paid.` }))];
 
   if (!lane.account) {
@@ -599,7 +599,7 @@ function drawLane() {
       lane.bad ? checkList(lane.bad.checks) : null,
       lane.doubtful ? el("div", { class: "heads-up", role: "status", text: "This invoice has a pay-in address, and one check on it could not be made just now. So it is not shown yet. This page goes on trying." }) : null,
       lane.doubtful ? checkList(lane.doubtful.checks) : null,
-      !lane.bad && lane.turnedDown ? el("p", { class: "soft", style: "font-size: 13px", text: "The account the gateway names for this invoice did not pass the checks, so it is not shown. Anyone can put an account there. Make a new one, or ask the seller for a link that carries theirs." }) : null,
+      !lane.bad && lane.turnedDown ? el("p", { class: "soft small-print", text: "The account the gateway names for this invoice did not pass the checks, so it is not shown. Anyone can put an account there. Make a new one, or ask the seller for a link that carries theirs." }) : null,
       open && !holding.length ? el("div", { class: "row" }, laneButton(lane.doubtful ? "Make another" : "Make a pay-in address", lane.doubtful ? "quiet" : "go", async (say) => {
         say("Making a test wallet to pay for the account");
         const funder = await desk.throwaway();
@@ -614,7 +614,7 @@ function drawLane() {
         lane = seen.good ? seen : { account: null, bad: seen.failed ? seen : null, doubtful: seen.failed ? null : seen };
         if (lane.doubtful) laneAgain = Date.now() + 15_000;
       })) : null,
-      open && !holding.length ? el("p", { class: "soft", style: "font-size: 13px; margin-top: 12px", text: `Anyone can make one. A throwaway test wallet pays for it: ${inv.token.issuer ? "2" : "1.5"} test XLM stays in the account for good, plus the fee for opening its route for 90 days.` }) : null,
+      open && !holding.length ? el("p", { class: "soft small-print", text: `Anyone can make one. A throwaway test wallet pays for it: ${inv.token.issuer ? "2" : "1.5"} test XLM stays in the account for good, plus the fee for opening its route for 90 days.` }) : null,
       lookUp);
     return;
   }
@@ -642,12 +642,12 @@ function drawLane() {
     !offer && open ? el("div", { class: "heads-up", role: "note", text: recent()
       ? "This pay-in address is near the end of its life, so it is no longer shown. Do not send to it: a payment might not be passed on in time."
       : "This page has not been able to read the pay-in account for a few minutes, so its address is hidden until it can." }) : null,
-    offer ? el("div", { class: "payto", style: "margin-top: 8px; padding-top: 12px; border-top: 1px solid var(--line)" }, qr, el("div", {},
+    offer ? el("div", { class: "payto" }, qr, el("div", {},
       el("p", { class: "eyebrow", text: `Send ${inv.token.symbol} here, as an ordinary payment` }),
       el("p", { class: "addr", text: lane.account }),
-      el("div", { class: "row" }, copy, el("a", { href: sep7(), class: "quiet small", style: "font-size: 13px", text: "Open in a wallet" })))) : null,
-    offer ? el("p", { style: "font-size: 14px", text: `No memo is needed. Send only ${inv.token.symbol}: anything else sent to this account cannot be moved again. Send it before ${payBy}. The route ends about three days after that. A payment does not reach the invoice by itself: once it has arrived, someone has to pass it on, from this page or with any tool that can call the gateway, and what has not been passed on when the route ends stays in the account for good.` }) : null,
-    !holding.length && offer && !inv.token.issuer ? el("div", { class: "row", style: "margin-top: 10px" },
+      el("div", { class: "row" }, copy, el("a", { href: sep7(), class: "quiet small", text: "Open in a wallet" })))) : null,
+    offer ? el("p", { text: `No memo is needed. Send only ${inv.token.symbol}: anything else sent to this account cannot be moved again. Send it before ${payBy}. The route ends about three days after that. A payment does not reach the invoice by itself: once it has arrived, someone has to pass it on, from this page or with any tool that can call the gateway, and what has not been passed on when the route ends stays in the account for good.` }) : null,
+    !holding.length && offer && !inv.token.issuer ? el("div", { class: "row" },
       laneButton("Send a test payment as an exchange would", "quiet", async (say) => {
         say("Making a test wallet to stand in for the exchange");
         const exchange = await desk.throwaway();
@@ -656,7 +656,7 @@ function drawLane() {
         done(`An ordinary payment of ${money(asked)} to the pay-in address`, sent.hash);
         await reload();
       })) : null,
-    el("details", { id: "lane-checks", style: "margin-top: 12px; font-size: 14px" },
+    el("details", { id: "lane-checks" },
       el("summary", { text: `What was checked about this address (${lane.checks.length} checks, all passed)` }), checkList(lane.checks)),
     lookUp);
 }
@@ -692,7 +692,7 @@ async function openLane() {
 /** What there was the last time somebody looked for one here, until something else is typed. */
 let astray = null;
 function drawWrong() {
-  const box = $("w-found"), press = (label, kind, action) => el("div", { class: "row", style: "margin-top: 10px" }, button(label, kind, action, $("wrong")));
+  const box = $("w-found"), press = (label, kind, action) => el("div", { class: "row" }, button(label, kind, action, $("wrong")));
   $("wrong").hidden = verdict !== "passed";
   $("w-line").textContent = `At this address it does not pay the invoice, and it is not lost. It can go back to ${short(inv.customer)} and to nobody else. That takes no permission from the seller.`;
   if (!astray) return fill(box, press("Look for it", "quiet", async () => {
