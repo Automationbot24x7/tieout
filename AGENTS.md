@@ -146,6 +146,7 @@ Runs `stellar contract build` and copies the results into `wasm/`. Plain `cargo 
 | `docs/base.js` | Amounts, the derivation of an invoice's address, the lockbox's error names, and an RPC server that is asked again when it does not answer, or answers with something older than was known already |
 | `docs/playground.js` | The tour's steps |
 | `docs/desk.html`, `docs/pay.html` | The seller's page and the buyer's. Static, not generated; `docs/ui.js` and `docs/app.css` are what they share |
+| `docs/base.css`, `docs/tour.css`, `docs/favicon.svg` | Styles shared across all three pages, the front page and tour styles, and the double underline mark |
 | `docs/index.html`, `docs/TESTNET.md`, `docs/deployed.json` | Generated from the evidence by `npm run page`, the first from `app/page.template.html` |
 | `docs/HOW-IT-WORKS.md`, `docs/DESIGN.md`, `docs/REVIEWS.md`, `docs/COMPARED.md` | Every call and check; why it is built this way; what each review found and what was done; other projects |
 | `test/desk.test.mjs`, `test/sheet.test.mjs`, `test/invoice.test.mjs`, `test/history.test.mjs`, `test/payin.test.mjs`, `test/journal.test.mjs`, `test/playground.test.mjs` | The same modules, function by function, offline; the tour and a pay-in account from beginning to end |

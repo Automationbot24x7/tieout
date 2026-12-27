@@ -5,14 +5,17 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Seller's desk · TieOut</title>
 <meta name="description" content="Open a TieOut lockbox on Stellar testnet and run it: record invoices, book what arrives, refund, release, close the month.">
+<link rel="icon" type="image/svg+xml" href="./favicon.svg">
+<link rel="stylesheet" href="./base.css">
 <link rel="stylesheet" href="./app.css">
 </head>
-<body>
+<body class="desk">
 <main>
   <header class="mast">
     <a class="brand" href="./">Tie<i>Out</i></a>
+    <span class="notice">Test money only, not audited.</span>
     <nav>
-      <a href="./desk.html">Seller's desk</a>
+      <a href="./desk.html" aria-current="page">Seller's desk</a>
       <a href="./#limits">Limits</a>
     </nav>
   </header>
@@ -22,8 +25,10 @@
 
   <!-- before there is a lockbox -->
   <div id="opening" hidden>
-    <h1 class="page-title">Open a lockbox</h1>
-    <p class="lede">A lockbox is a contract that takes payments for your invoices. Each invoice gets an address of its own, so money that arrives there is matched to it with nobody reading anything. What is applied can only go to one treasury, and what is overpaid can only go back to the customer.</p>
+    <div class="intro">
+      <h1 class="page-title">Open a lockbox</h1>
+      <p class="lede">A lockbox is a contract that takes payments for your invoices. Each invoice gets an address of its own, so money that arrives there is matched to it with nobody reading anything. What is applied can only go to one treasury, and what is overpaid can only go back to the customer.</p>
+    </div>
     <div class="grid">
       <form id="open-form" class="panel fields">
         <h2>What it is for</h2>
@@ -58,16 +63,20 @@
 
   <!-- a lockbox -->
   <div id="desk" hidden>
-    <h1 class="page-title" id="d-title" tabindex="-1"></h1>
-    <p class="soft" id="d-line"></p>
+    <div class="identity">
+      <h1 class="page-title" id="d-title" tabindex="-1"></h1>
+      <p class="soft" id="d-line"></p>
+    </div>
     <div id="alerts"></div>
-    <div class="tiles" id="tiles"></div>
-    <div class="row" id="money-actions"></div>
-    <p class="soft small-print" id="tie-line"></p>
+    <div class="balances">
+      <div class="tiles" id="tiles"></div>
+      <div class="row" id="money-actions"></div>
+      <p class="soft small-print" id="tie-line"></p>
+    </div>
 
     <div class="grid wide">
       <div>
-        <section class="panel">
+        <section class="panel register">
           <h2>Invoices</h2>
           <div id="invoices"></div>
         </section>
@@ -76,7 +85,6 @@
         <section class="panel" id="books"></section>
       </div>
       <aside>
-        <div class="panel" id="who"></div>
         <form class="panel fields" id="new-form">
           <h2>New invoice</h2>
           <div class="pair">
@@ -91,10 +99,11 @@
           <input id="n-note" maxlength="140" autocomplete="off" placeholder="October retainer">
           <div class="row"><button class="go">Record it</button></div>
         </form>
+        <div class="panel" id="who"></div>
         <details class="panel fields" id="many">
           <summary>Many at once, from a spreadsheet or your accounting program</summary>
           <p class="soft">Paste the rows: number, amount, customer, and a note if you like. Or the list of invoices your accounting program exports, as it is, with its headings. Up to twenty are recorded with one signature.</p>
-          <textarea id="m-text" rows="6" spellcheck="false" aria-label="Invoices, one a line" placeholder="INV-0042&#9;1,250.00&#9;Acme Ltd G…&#9;October retainer"></textarea>
+          <textarea id="m-text" rows="6" spellcheck="false" aria-label="Invoices, one a line" placeholder="INV-0042	1,250.00	Acme Ltd G…	October retainer"></textarea>
           <div class="row"><input type="file" id="m-file" accept=".csv,.tsv,.txt,text/csv" aria-label="A file with invoices"><span id="m-example"></span></div>
           <div id="m-preview" role="status"></div>
         </details>
@@ -126,7 +135,7 @@
   </div>
 
   <div id="bar" class="bar" role="status" hidden></div>
-  <footer>TieOut is a hackathon project on Stellar testnet. Test money only, not audited. <a href="./">How it works, and the recorded run</a>.</footer>
+  <footer>TieOut is a hackathon project on Stellar testnet. <a href="./">How it works, and the recorded run</a>.</footer>
 </main>
 
 <script>

@@ -134,4 +134,4 @@ TieOut saves the hours spent matching, and the trust in whoever does it. It does
 
 `npm run build` needs Rust with the `wasm32v1-none` target and Stellar CLI 30; `npm run test:contracts` and `npm run mutants` need Rust only.
 
-Made by one person during the hackathon, with Claude Code as a coding assistant. [MIT](LICENSE).
+Made by one person during the hackathon, with Claude Code and Codex as coding assistants. The visual design is Codex's. [MIT](LICENSE).

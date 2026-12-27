@@ -5,248 +5,143 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>TieOut: invoices that match their own payments, on Stellar</title>
 <meta name="description" content="A receivables lockbox on Stellar where every invoice has its own address. Run one yourself on testnet from this page.">
-<style>
-  :root {
-    --paper: #f5f1e6; --card: #fffdf7; --ink: #1d1b16; --soft: #6a6457; --line: #d9d2c0; --rule: #1d1b16;
-    --accent: #0a6a4e; --accent-ink: #ffffff; --accent-bg: #dff0e8;
-    --bad: #a3341f; --bad-bg: #f7e6e1; --warn: #8a5a00; --warn-bg: #f5ecd3;
-    --applied: #0a6a4e; --credits: #c07a12; --parked: #4f6795; --reserved: #8a55a3; --short: #a3341f;
-    --link: #0a5a8a;
-    --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
-    --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-    --mono: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, "Liberation Mono", monospace;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --paper: #12130f; --card: #1a1b16; --ink: #ece9da; --soft: #a19c8c; --line: #34352c; --rule: #ece9da;
-      --accent: #5fd0a2; --accent-ink: #0d1f18; --accent-bg: #17332a;
-      --bad: #f0907c; --bad-bg: #3a201b; --warn: #e2b55a; --warn-bg: #362c14;
-      --applied: #4fbf93; --credits: #e0a53e; --parked: #8aa3d6; --reserved: #c08fd8; --short: #f0907c;
-      --link: #8ec7ef;
-    }
-  }
-  * { box-sizing: border-box; }
-  html { scroll-behavior: smooth; }
-  body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.55 var(--sans); }
-  main { max-width: 1080px; margin: 0 auto; padding: 0 22px 80px; }
-  a { color: var(--link); text-decoration: none; }
-  a:hover { text-decoration: underline; }
-  p { margin: 6px 0 14px; max-width: 68ch; }
-  .mono, code { font-family: var(--mono); font-size: 13px; }
-  code, .mono { overflow-wrap: anywhere; }
-  td .mono, td.mono { overflow-wrap: normal; white-space: nowrap; }
-  #journal-result { max-width: none; }
-  .soft { color: var(--soft); }
-
-  /* masthead */
-  .mast { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding: 22px 0 12px; border-bottom: 3px double var(--rule); }
-  .brand { font: 700 22px/1 var(--serif); letter-spacing: -0.01em; }
-  .brand i { font-style: normal; color: var(--accent); }
-  .mast nav { display: flex; gap: 18px; font-size: 14px; flex-wrap: wrap; justify-content: flex-end; }
-  .mast nav a { color: var(--soft); }
-
-  /* hero */
-  .hero { padding: 54px 0 34px; }
-  .eyebrow { font-size: 13px; letter-spacing: 0.09em; text-transform: uppercase; color: var(--soft); margin: 0 0 14px; }
-  h1 { font: 700 clamp(36px, 6.2vw, 62px)/1.04 var(--serif); letter-spacing: -0.025em; margin: 0 0 18px; max-width: 16ch; }
-  h1 em { font-style: italic; color: var(--accent); }
-  .lede { font-size: 20px; line-height: 1.5; color: var(--soft); max-width: 58ch; margin: 0 0 26px; }
-  .cta { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
-  .pill { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; color: var(--soft); }
-  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--warn); flex: none; }
-  .dot.ok { background: var(--accent); box-shadow: 0 0 0 4px var(--accent-bg); }
-  .dot.no { background: var(--bad); }
-
-  button, .button { font: 600 15px/1 var(--sans); padding: 12px 18px; border-radius: 8px; border: 1px solid var(--ink); background: var(--ink); color: var(--paper); cursor: pointer; }
-  button:hover:not(:disabled), .button:hover { filter: brightness(1.15); text-decoration: none; }
-  button:disabled { opacity: 0.55; cursor: default; }
-  button.go { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
-  button.quiet, .ghost-button { background: transparent; color: var(--ink); border-color: var(--line); }
-  button.small { padding: 6px 10px; font-size: 13px; font-weight: 500; }
-  button:focus-visible, a:focus-visible, input:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
-
-  /* the path money takes */
-  .path { display: grid; grid-template-columns: 1fr auto 1.15fr auto 1.15fr auto 1fr; gap: 0; align-items: stretch; margin: 40px 0 8px; }
-  .node { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
-  .node b { display: block; font: 700 17px/1.25 var(--serif); margin-bottom: 4px; }
-  .node span { font-size: 14px; color: var(--soft); display: block; }
-  .node.ghost { border-style: dashed; border-color: var(--accent); background: transparent; }
-  .hop { display: flex; flex-direction: column; justify-content: center; align-items: center; padding: 0 10px; font-size: 12px; color: var(--soft); text-align: center; min-width: 92px; }
-  .hop::after { content: "→"; font-size: 22px; color: var(--ink); line-height: 1; }
-  @media (max-width: 860px) {
-    .path { grid-template-columns: 1fr; }
-    .hop { flex-direction: row; gap: 8px; padding: 6px 0; }
-    .hop::after { content: "↓"; }
-  }
-
-  /* sections */
-  section { padding-top: 26px; }
-  h2 { font: 700 30px/1.15 var(--serif); letter-spacing: -0.015em; margin: 44px 0 8px; }
-  h3 { font: 600 14px/1.3 var(--sans); margin: 22px 0 8px; color: var(--soft); text-transform: uppercase; letter-spacing: 0.05em; }
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; }
-  .tag { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; }
-  .ok { color: var(--accent); background: var(--accent-bg); }
-  .no { color: var(--bad); background: var(--bad-bg); }
-  .wait { color: var(--warn); background: var(--warn-bg); }
-
-  /* the tour */
-  .play { border: 1px solid var(--rule); border-radius: 14px; background: var(--card); overflow: hidden; margin-top: 18px; }
-  .actors { display: grid; grid-template-columns: repeat(4, 1fr); border-bottom: 1px solid var(--line); }
-  .actor { padding: 12px 16px; border-right: 1px solid var(--line); transition: background 0.2s; }
-  .actor:last-child { border-right: 0; }
-  .actor b { display: block; font-size: 15px; }
-  .actor span { font-size: 12.5px; color: var(--soft); display: block; }
-  .actor a { font-family: var(--mono); font-size: 12px; }
-  .actor.on { background: var(--accent-bg); }
-  .play-grid { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); }
-  .stage { padding: 22px; border-right: 1px solid var(--line); min-width: 0; }
-  .side { padding: 22px; min-width: 0; }
-  @media (max-width: 860px) {
-    .actors { grid-template-columns: repeat(2, 1fr); }
-    .actor:nth-child(2) { border-right: 0; }
-    .actor:nth-child(-n+2) { border-bottom: 1px solid var(--line); }
-    .play-grid { grid-template-columns: 1fr; }
-    .stage { border-right: 0; border-bottom: 1px solid var(--line); }
-  }
-  .step-n { font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); font-weight: 700; }
-  .step h4 { font: 700 23px/1.2 var(--serif); margin: 4px 0 8px; letter-spacing: -0.01em; }
-  .step p { font-size: 15px; }
-  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
-  .amount { display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); padding: 0 12px 0 0; }
-  .amount:focus-within { outline: 3px solid var(--accent); outline-offset: 2px; }
-  .amount input { width: 96px; font: 600 16px/1 var(--mono); padding: 11px 8px 11px 12px; border: 0; background: transparent; color: var(--ink); text-align: right; outline: none; }
-  .amount span { font-size: 13px; color: var(--soft); }
-  .busy { display: flex; align-items: center; gap: 10px; margin-top: 14px; font-size: 14px; color: var(--soft); }
-  .busy[hidden] { display: none; }
-  .spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--accent); animation: spin 0.8s linear infinite; flex: none; }
-  @keyframes spin { to { transform: rotate(360deg); } }
-  @media (prefers-reduced-motion: reduce) { .spin { animation: none; } html { scroll-behavior: auto; } }
-  .oops { margin-top: 12px; padding: 10px 12px; border-radius: 8px; background: var(--bad-bg); color: var(--bad); font-size: 14px; }
-  ol.log { list-style: none; margin: 20px 0 0; padding: 0; border-top: 1px solid var(--line); }
-  ol.log li { padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 14px; display: grid; grid-template-columns: 78px 1fr auto; gap: 10px; align-items: baseline; }
-  ol.log li .who { font-size: 12px; font-weight: 600; color: var(--soft); text-transform: uppercase; letter-spacing: 0.04em; }
-  ol.log li.refused { color: var(--bad); }
-  ol.log:empty { display: none; }
-
-  /* the tie-out: one bar for the money, one for the books, and they must be the same length */
-  .tie label { display: flex; justify-content: space-between; font-size: 13px; color: var(--soft); margin: 10px 0 4px; }
-  .tie label b { color: var(--ink); font: 600 14px/1 var(--mono); }
-  .bar { display: flex; height: 26px; border-radius: 6px; overflow: hidden; background: repeating-linear-gradient(135deg, transparent 0 6px, var(--line) 6px 7px); border: 1px solid var(--line); }
-  .bar i { display: block; height: 100%; transition: flex-grow 0.5s ease; min-width: 0; }
-  .bar .money { background: var(--ink); }
-  .seg-applied { background: var(--applied); } .seg-credits { background: var(--credits); }
-  .seg-parked { background: var(--parked); } .seg-reserved { background: var(--reserved); } .seg-short { background: var(--short); }
-  .legend { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 14px; margin: 12px 0 0; font-size: 13px; }
-  .legend div { display: flex; justify-content: space-between; gap: 8px; border-bottom: 1px dotted var(--line); padding-bottom: 3px; }
-  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; }
-  .legend b { font: 600 13px/1.4 var(--mono); }
-  .verdict { margin-top: 14px; font-size: 14px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-  .total { font: 700 15px/1 var(--mono); border-bottom: 3px double var(--rule); padding-bottom: 2px; }
-  .inv { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 14px; }
-  .inv .addr { font-family: var(--mono); font-size: 12px; word-break: break-all; display: block; margin: 4px 0 8px; }
-  .inv dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; margin: 0; }
-  .inv .open-inv { display: inline-block; margin-top: 10px; font-weight: 600; }
-  .inv dt { color: var(--soft); } .inv dd { margin: 0; text-align: right; font-family: var(--mono); font-size: 13px; }
-
-  /* recorded run */
-  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(125px, 1fr)); gap: 10px; margin: 14px 0; }
-  .tile { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
-  .tile b { display: block; font: 600 20px/1.3 var(--mono); letter-spacing: -0.02em; }
-  .tile span { color: var(--soft); font-size: 13px; }
-  .scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
-  table { border-collapse: collapse; width: 100%; font-size: 14px; }
-  th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
-  th { font-size: 12px; color: var(--soft); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; white-space: nowrap; }
-  tr:last-child td { border-bottom: 0; }
-  td.num { text-align: right; font-family: var(--mono); font-size: 13px; white-space: nowrap; }
-  ul.plain { padding-left: 1.1em; margin: 12px 0 0; max-width: 68ch; }
-  ul.plain li { margin: 0 0 10px; }
-  ul.checks { list-style: none; padding: 0; margin: 12px 0 0; }
-  ul.checks li { padding: 8px 0; border-top: 1px solid var(--line); display: flex; gap: 10px; align-items: baseline; }
-  ul.checks li:first-child { border-top: 0; }
-  ul.checks small { color: var(--soft); display: block; word-break: break-all; }
-  .story { columns: 2 380px; column-gap: 34px; }
-  .story > div { break-inside: avoid; padding-bottom: 6px; }
-  .story h3 { margin-top: 14px; }
-  .story ul { margin: 0; padding-left: 20px; font-size: 14.5px; }
-  .story li { margin: 0 0 5px; }
-  .story li.refused { color: var(--soft); list-style: none; margin-left: -20px; }
-  details { margin-top: 12px; }
-  summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
-  pre { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; overflow-x: auto; font: 13px/1.6 var(--mono); }
-  footer { margin-top: 60px; color: var(--soft); font-size: 14px; border-top: 3px double var(--rule); padding-top: 16px; }
-</style>
+<link rel="icon" type="image/svg+xml" href="./favicon.svg">
+<link rel="stylesheet" href="./base.css">
+<link rel="stylesheet" href="./tour.css">
 </head>
 <body>
 <main>
   <header class="mast">
     <span class="brand">Tie<i>Out</i></span>
     <nav>
-      <a href="./desk.html">Seller's desk</a>
       <a href="#try">Tour</a>
       <a href="#recorded">Recorded run</a>
       <a href="#compare">Compared</a>
       <a href="#journal-section">Journal</a>
       <a href="#verify">Verify</a>
-      <a href="https://github.com/Automationbot24x7/tieout">Source</a>
+      <a href="#limits">Limits</a>
     </nav>
+    <a class="source" href="https://github.com/Automationbot24x7/tieout">Source ↗</a>
+    <a class="button desk-link" href="./desk.html">Seller's desk
+      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 10h15m-6-6 6 6-6 6"></path></svg>
+    </a>
   </header>
 
   <div class="hero">
-    <p class="eyebrow">A receivables lockbox on Stellar · testnet</p>
-    <h1>Invoices that <em>match their own payments.</em></h1>
-    <p class="lede">A business that is paid in stablecoins gets transfers that do not say what they are for, and somebody has to work it out. Here every invoice has an address of its own. Where the money arrives says which invoice it pays, so the contract books it by itself: no memo, no server, and nobody whose word has to be taken. An exchange can pay too, through an ordinary account that nobody can sign for.</p>
-    <div class="cta">
-      <a class="button" href="./desk.html">Open your own lockbox</a>
-      <a class="button ghost-button" href="#try">Take the tour</a>
-      <a class="button ghost-button" id="see-invoice" href="./pay.html">See an invoice</a>
-      <span class="pill"><span class="dot" id="live-dot"></span><span id="live-pill">Checking the lockbox on testnet…</span></span>
+    <div>
+      <p class="eyebrow"><span class="network">Stellar testnet</span> Test money only, not audited.</p>
+      <h1>Invoices that match their own <em>payments.</em></h1>
+      <p class="lede">Every invoice gets its own address on Stellar. The lockbox contract matches each payment by where it arrives. No memo, no server, no manual matching.</p>
+      <div class="row">
+        <a class="button go" href="#try">Take the tour
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2v15m-6-6 6 6 6-6"></path></svg>
+        </a>
+        <a class="button quiet" href="./desk.html">Open your own lockbox</a>
+      </div>
+      <a class="live" href="#recorded"><span class="dot" id="live-dot"></span><span id="live-pill">Checking the lockbox on testnet…</span></a>
     </div>
 
-    <div class="path" aria-label="The path a payment takes">
-      <div class="node"><b>Buyer</b><span>Sends the token to the invoice's address. Calls nothing else.</span></div>
-      <div class="hop">plain transfer</div>
-      <div class="node ghost"><b>Invoice address</b><span>Derived from the invoice's number, amount and customer. Nothing is deployed there yet.</span></div>
-      <div class="hop">anyone collects</div>
-      <div class="node"><b>Lockbox</b><span>Books what its own balance grew by: applied to the invoice, any excess a credit.</span></div>
-      <div class="hop">anyone sweeps</div>
-      <div class="node"><b>Treasury</b><span>Fixed at deployment. Credits go back only to the customer the address names.</span></div>
+    <div class="path" role="group" aria-label="The path a payment takes">
+      <svg class="example" viewBox="0 0 520 398" role="img" aria-label="Example. The buyer transfers 500 TUSD to the address on invoice 2. Anyone can collect. The invoice is paid and the books agree with the balance.">
+        <defs>
+          <pattern id="squares" width="20" height="20" patternUnits="userSpaceOnUse">
+            <path d="M20 0H0V20" fill="none" stroke="currentColor"></path>
+          </pattern>
+        </defs>
+        <path d="M0 0H520V398H0Z" fill="url(#squares)"></path>
+        <path d="M0 10h20M10 0v20M500 10h20M510 0v20M0 388h20M10 378v20M500 388h20M510 378v20" class="register"></path>
+        <g class="receipt">
+          <path d="M226 42H453L487 76V327H226Z" class="back"></path>
+          <path d="M220 36H447L481 70V321H220Z" fill="#1744d9"></path>
+          <path d="M447 36V70H481" fill="#9dbaff"></path>
+          <text x="246" y="77" class="caption">Invoice</text>
+          <text x="421" y="77" text-anchor="end" class="figures">No. 2</text>
+          <path d="M246 93H455M246 163H455" stroke="#90afff"></path>
+          <text x="455" y="141" class="face" text-anchor="end">500 TUSD</text>
+          <text x="246" y="193" class="caption">Invoice address</text>
+          <text x="246" y="219" class="figures">CAUFPZ…TGVF3B</text>
+          <g class="paid-slip" transform="rotate(-9 408 266)">
+            <rect x="346" y="243" width="123" height="45" fill="#ffdd57"></rect>
+            <path d="m360 264 8 8 16-17" fill="none" stroke="#111c38" stroke-width="4"></path>
+            <text x="394" y="274" fill="#111c38">PAID</text>
+          </g>
+        </g>
+        <path d="M39 72H237V199H39Z" class="back"></path>
+        <path d="M33 66H231V193H33Z" class="slip"></path>
+        <path d="M51 86h22v18H51zM51 86l15-5v5m8 6h-8v6h8Z" class="icon"></path>
+        <text x="84" y="101" class="caption">Transfer</text>
+        <text x="213" y="139" class="face" text-anchor="end">500 TUSD</text>
+        <text x="51" y="171" class="figures">CAUFPZ…TGVF3B</text>
+        <path class="route" d="M125 193v22h84"></path>
+        <path class="icon" d="m200 206 9 9-9 9"></path>
+        <path class="route into-books" d="M289 239v52"></path>
+        <path class="arrow" d="m280 282 9 9 9-9" stroke="white"></path>
+        <path d="M63 304H428V376H63Z" class="back"></path>
+        <path d="M57 298H422V370H57Z" class="slip"></path>
+        <text x="77" y="326" class="caption">Balance</text>
+        <text x="210" y="326" class="caption">Books</text>
+        <text x="166" y="351" text-anchor="end" class="figures">500</text>
+        <text x="299" y="351" text-anchor="end" class="figures">500</text>
+        <path d="M77 357h89m-89 5h89M210 357h89m-89 5h89" class="rule"></path>
+        <path d="M179 338h18m-18 7h18" class="icon"></path>
+        <path d="M331 330h32l28-28M331 351h43l25-25" class="mark"></path>
+      </svg>
+      <div class="example-key">
+        <span>Plain transfer → Collection → Paid</span>
+        <a id="see-invoice" href="./pay.html">See an invoice ↗</a>
+      </div>
     </div>
   </div>
 
   <section id="try">
-    <h2>A tour, on testnet</h2>
-    <p>To run a lockbox as a seller would, open <a href="./desk.html">the desk</a>. This is the guided version: press start and this page makes four throwaway testnet accounts, deploys a new lockbox that holds test XLM, and lets you play each part. These are real testnet transactions, signed in your browser with keys that exist only in this tab. It takes about a minute. Each invoice you make also gets a page of its own, which you can pay from your own wallet instead.</p>
+    <div class="section-head">
+      <div>
+        <span class="index">01 / Guided tour</span>
+        <h2>A tour, on testnet</h2>
+      </div>
+      <p>Press Start to play each part in about a minute. This tab makes four throwaway accounts and deploys a lockbox for test XLM. Your browser signs real testnet transactions with keys that exist only in this tab. You can also pay an invoice from your own wallet or run a lockbox from <a href="./desk.html">the desk</a>.</p>
+    </div>
 
     <div class="play" id="play">
       <div class="actors">
-        <div class="actor" data-who="seller"><b>Seller</b><span>Issues invoices</span><span data-addr></span></div>
-        <div class="actor" data-who="buyer"><b>Buyer</b><span>Owes the money</span><span data-addr></span></div>
-        <div class="actor" data-who="passerby"><b>Passer-by</b><span>No role at all</span><span data-addr></span></div>
-        <div class="actor" data-who="treasury"><b>Treasury</b><span>Where swept cash goes</span><span data-addr></span></div>
+        <div class="actor" data-who="seller"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14v18l-3-2-4 2-4-2-3 2zM8 8h8m-8 4h6"></path></svg><b>Seller</b><span>Issues invoices</span><span data-addr=""></span></div>
+        <div class="actor" data-who="buyer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h18v13H3zM3 7l12-4v4m6 4h-6v5h6"></path></svg><b>Buyer</b><span>Owes the money</span><span data-addr=""></span></div>
+        <div class="actor" data-who="passerby"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14a4 4 0 1 1 6 0 4 4 0 0 1-6 0ZM5 22q7-8 14 0M3 6h18m-4-4 4 4-4 4"></path></svg><b>Passer-by</b><span>No role at all</span><span data-addr=""></span></div>
+        <div class="actor" data-who="treasury"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 8l10-6 10 6zM5 11v7m7-7v7m7-7v7M2 21h20"></path></svg><b>Treasury</b><span>Where swept cash goes</span><span data-addr=""></span></div>
       </div>
       <div class="play-grid">
         <div class="stage">
           <div class="step" id="step"></div>
           <div class="busy" id="busy" role="status" hidden><span class="spin"></span><span id="busy-text"></span></div>
           <div class="oops" id="oops" hidden></div>
-          <ol class="log" id="log" aria-live="polite"></ol>
         </div>
         <aside class="side">
           <div class="tie" id="tie"></div>
           <div id="inv"></div>
         </aside>
+        <ol class="log" id="log" aria-live="polite"></ol>
       </div>
     </div>
+    <dl class="route-notes">
+      <div><dt>Before payment</dt><dd>The invoice number, amount and customer determine the address. Nothing is deployed there yet.</dd></div>
+      <div><dt>On collection</dt><dd>Anyone can collect. The lockbox books the increase in its balance and sets any excess aside for the named customer.</dd></div>
+      <div><dt>On transfer to the treasury</dt><dd>Anyone can send the applied amount on. It can only go to the treasury fixed when the lockbox was deployed.</dd></div>
+    </dl>
   </section>
 
   <section id="recorded">
+    <span class="index">02 / Testnet evidence</span>
     <h2>The recorded run, checked live</h2>
-    <p>The repository carries a full run against this lockbox: <a id="lockbox" class="mono"></a>. Your browser is asking a public testnet server for its state right now and comparing it with that record. Nothing is signed or sent.</p>
-    <p class="soft" id="recorded-line"></p>
-    <div class="card">
-      <span id="live-state" class="tag wait">checking</span>
-      <ul class="checks" id="live-checks"></ul>
+    <div class="evidence">
+      <div>
+        <p class="soft" id="recorded-line"></p>
+        <p>Your browser compares the recorded run with what a public testnet server reports for this lockbox. Nothing is signed or sent.</p>
+        <a id="lockbox" class="mono"></a>
+      </div>
+      <div>
+        <span id="live-state" class="tag wait">checking</span>
+        <ul class="checks" id="live-checks"></ul>
+      </div>
     </div>
     <div class="tiles" id="tiles"></div>
 
@@ -259,13 +154,20 @@
   </section>
 
   <section id="cost">
+    <span class="index">03 / Network fees</span>
     <h2>What it would cost a seller</h2>
-    <p>On Stellar's real network, at its rates of 26 December 2026, recording an invoice and collecting its payment comes to <b>1.8 US cents, whatever the amount</b>. Of an invoice of $5,000 the payment company <a href="https://bitpay.com/pricing">BitPay</a> keeps $100.25. <a href="https://docs.stripe.com/payments/stablecoin-payments">Stripe</a> takes stablecoins for businesses in the United States, and has a preview for a few other places. They do more for it: they pay out to a bank, and somebody answers the phone.</p>
-    <p class="soft">None of this has run there yet. <code>npm run mainnet</code> asks that network, without sending anything, whether it would take this code and what it would charge today. <a href="https://github.com/Automationbot24x7/tieout/blob/main/docs/COMPARED.md#what-a-seller-can-use-today">The whole comparison</a>.</p>
+    <div class="estimate">
+      <p><b>1.8 US cents</b> to record and collect an invoice of any amount at Stellar's real network rates on 26 December 2026.</p>
+      <div>
+        <p>On an invoice of $5,000, <a href="https://bitpay.com/pricing">BitPay</a> keeps $100.25. <a href="https://docs.stripe.com/payments/stablecoin-payments">Stripe</a> takes stablecoins for businesses in the United States, and has a preview for a few other places. They do more for it. They pay out to a bank, and somebody answers the phone.</p>
+        <p class="soft">TieOut has never run on the real network. <code>npm run mainnet</code> asks that network, without sending anything, whether it would take this code and what it would charge today. <a href="https://github.com/Automationbot24x7/tieout/blob/main/docs/COMPARED.md#what-a-seller-can-use-today">The whole comparison</a>.</p>
+      </div>
+    </div>
   </section>
 
   <section id="compare">
-    <h2>Why a separate address, when Stellar has muxed ones</h2>
+    <span class="index">04 / Address design</span>
+    <h2>Why a separate address?</h2>
     <p>Since Protocol 30 a contract can be paid at a muxed address that carries a 64-bit number, and other projects give each invoice one of those. The number travels in the token's event. A contract cannot read events, so something off chain has to read it and say which invoice was paid. Here the address is the reference, and the contract reads its own balance.</p>
     <div class="scroll"><table>
       <tr><th></th><th>A separate address per invoice (TieOut)</th><th>A muxed address per invoice</th></tr>
@@ -280,6 +182,7 @@
   </section>
 
   <section id="journal-section">
+    <span class="index">05 / Reconciliation</span>
     <h2>The journal</h2>
     <p>The contract keeps an entry for every money movement, and a running hash of them all, so its journal can be read back at any time from the lockbox's address alone. This table recomputes the hash in your browser from the recorded entries. The last value must equal the one the contract stored when the seller closed the period.</p>
     <p id="journal-result"></p>
@@ -290,8 +193,9 @@
   </section>
 
   <section id="verify">
+    <span class="index">06 / Run locally</span>
     <h2>Verify it without trusting this page</h2>
-<pre>git clone https://github.com/Automationbot24x7/tieout &amp;&amp; cd tieout
+<pre>git clone https://github.com/Automationbot24x7/tieout && cd tieout
 npm install
 npm run demo         # read-only: the live lockbox against the record, about ten seconds
 npm test             # offline: both pages, the addresses, the journal's hash, the deployed code
@@ -305,6 +209,7 @@ npm run fresh        # the whole recorded story again, from new accounts</pre>
   </section>
 
   <section id="limits">
+    <span class="index">07 / Limitations</span>
     <h2>What it does not do</h2>
     <ul class="plain">
       <li><b>Paying from an exchange takes an extra account, and that account has limits.</b> An invoice address is a contract address, which an exchange withdrawal cannot name. Each invoice's page can make a pay-in address for it: an ordinary account that nothing can sign for and that passes money on to that invoice only. It keeps up to 2 XLM for good, it works for 90 days by default, and money that is in it after that is stuck. It was run on testnet with ordinary payments; no exchange took part.</li>

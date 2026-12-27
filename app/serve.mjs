@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("../docs/", import.meta.url));
 const types = {
+  ".svg": "image/svg+xml",
   ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".wasm": "application/wasm",
   ".md": "text/plain; charset=utf-8", ".json": "application/json", ".gif": "image/gif", ".jpg": "image/jpeg",
 };
