@@ -2,7 +2,7 @@
 
 **Invoices that match their own payments.** A contract on Stellar takes in what a seller's customers pay, and knows by itself which invoice each payment was for.
 
-**Try it in your browser:** [a tour on testnet](https://automationbot24x7.github.io/tieout/), or [the seller's desk](https://automationbot24x7.github.io/tieout/desk.html). There is nothing to install, and no wallet is needed.
+**Try it in your browser:** [a tour on testnet](https://automationbot24x7.github.io/tieout/), or [the seller's desk](https://automationbot24x7.github.io/tieout/desk.html). There is nothing to install, and no wallet is needed. [A two-minute film](https://youtu.be/accwpJCLbIE) shows the same pages at work.
 
 A business that is paid in stablecoins gets transfers that do not say what they are for. The memo is missing, the amount is a little short or a little over, a refund goes to an address the customer does not control. Somebody matches payments to invoices by hand, or a server does, and whoever does it can get it wrong, be out of reach, or send the money somewhere else.
 
@@ -130,4 +130,4 @@ TieOut saves the hours spent matching, and the trust in whoever does it. It does
 
 `npm run build` needs Rust with the `wasm32v1-none` target and Stellar CLI 30; `npm run test:contracts` and `npm run mutants` need Rust only.
 
-Made by one person during the hackathon, with Claude Code and Codex as coding assistants. The visual design is Codex's. [MIT](LICENSE).
+Made by one person during the hackathon, with Claude Code and Codex as coding assistants. The visual design is Codex's. The film's narrator (ElevenLabs) and its music (Stable Audio) are computer-generated. [MIT](LICENSE).
