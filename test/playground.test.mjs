@@ -82,11 +82,12 @@ test("whoever has just done something is not told how things were before", async
   for (const question of ["getLedgerEntries", "simulateTransaction", "getHealth", "getLatestLedger", "getEvents"]) assert.equal(await asked(question), 10, question);
   assert.equal(waited, 10);
   // One that has not got to where the events are asked for from says how far it is. Any other reason to refuse is passed on.
-  const range = (from, to) => async () => { throw new Error(`startLedger must be within the ledger range: ${from} - ${to}`); }, answers = [range(1, 9), range(1, 10), range(4, 12)];
+  const range = (from, to) => async () => { throw new Error(`startLedger must be within the ledger range: ${from} - ${to}`); }, answers = [range(1, 9), range(1, 10), range(4, 12), range(3, 11)];
   const events = inOrder({ getLedgerEntries: async () => ({ latestLedger: 11 }), getEvents: () => answers.shift()() }, late);
   await events.getLedgerEntries();
   waited = 0;
   await assert.rejects(events.getEvents(), /4 - 12$/);
+  await assert.rejects(events.getEvents(), /3 - 11$/, "one that is as far as any before it has another reason");
   assert.deepEqual([waited, answers.length], [2, 0]);
   // Two questions asked at once may be answered by two servers.
   turn = 0;

@@ -102,10 +102,10 @@ export async function deriveInvoiceAddress(S, passphrase, lockbox, { invoice, am
 
 /** A server that was too busy, could not be reached or had a fault of its own. That says nothing about what it was asked. */
 export const noAnswer = (err) => err?.code === -32603
-  || /queue full|retry later|too many requests|\b(429|50[0234])\b|(fetch|load) failed|failed to fetch|network ?error/i.test(String(err?.message ?? err));
+  || /queue full|retry later|too many requests|\b(429|50[0234])\b|(fetch|load) failed|failed to fetch|network ?error/i.test(err?.message);
 
 /** Whether that is all that went wrong: nobody answered, however often it was asked, or not in time. */
-export const unanswered = (err) => err?.silent === true || /timeout of \d+ ?ms/i.test(String(err?.message ?? err));
+export const unanswered = (err) => err?.silent === true || /timeout of \d+ ?ms/i.test(err?.message);
 
 /**
  * The public RPC server is several, and at times one of them is busy or

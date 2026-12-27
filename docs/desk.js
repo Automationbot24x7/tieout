@@ -535,7 +535,7 @@ export function createSellerDesk(S, desk, { gateway = null } = {}) {
          */
         unplaced, missing, looking, small: least(dust, missing - looking), sought, ever,
         /** The last ledger in which the lockbox's own balance changed. */
-        changed: holding?.lastModifiedLedgerSeq ?? 0,
+        changed: holding?.lastModifiedLedgerSeq,
         invoices, strays, proposals,
         /** The addresses of customers, by the names they were given here. */
         names: Object.fromEntries([...new Map([...names.values()].map((said) => [nameKey(said.name), said])).values()].map(({ name, address }) => [name, address])),

@@ -183,7 +183,7 @@ function layout(text, names) {
   });
   const fits = ({ cells: [, , third = ""] }) => /[GMCW][A-Z2-7]{55}/.test(third) || book.has(nameKey(third));
   const how = layouts.find((l) => l.headed) ?? layouts.find((l) => l.list.some(fits)) ?? layouts.find(({ divider }) => divider === "," || text.includes(divider));
-  const figures = how.list.flatMap(({ cells }) => [...how.columns.due, ...how.columns.amount].map((at) => moneyIn(cells[at] ?? "").figure)).filter(Boolean);
+  const figures = how.list.flatMap(({ cells }) => [...how.columns.due, ...how.columns.amount].map((at) => moneyIn(cells[at]).figure)).filter(Boolean);
   return { ...how, pointed: figures.some(showsPoint), swap: how.headed && figures.every((figure) => /^-?[\d.]+,\d\d$/.test(figure)) };
 }
 
@@ -229,7 +229,7 @@ function bookWith(S, how) {
   for (const row of how.list) {
     try {
       const said = whomIn(S, row, cellsOf(row, how), { ...how, book: new Map() }), name = nameKey(said.who);
-      if (said.customer && name) given.set(name, given.has(name) && given.get(name)?.customer !== said.customer ? null : said);
+      if (said.customer) given.set(name, given.has(name) && given.get(name)?.customer !== said.customer ? null : said);
     } catch { /* What is wrong with the row is said when it is its turn. */ }
   }
   return new Map([...how.book, ...[...given].filter(([, said]) => said)]);

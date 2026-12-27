@@ -691,7 +691,7 @@ function drawPreview() {
   const forgotten = already.filter((r) => now.invoices.some((i) => i.number === r.number && ((about(r) && !about(i)) || (r.who && !i.who))));
   fill($("m-preview"),
     problems.length ? el("div", { class: "oops" }, ...problems.slice(0, 6).map((p) => el("div", { text: `Row ${p.row}: ${p.text}` })), problems.length > 6 ? el("div", { text: `and ${problems.length - 6} more` }) : null) : null,
-    rows.length ? table(["No.", `#${now.token.symbol}`, "Customer"], rows.slice(0, 40).map((r) => row([String(r.number), amountCell(r.amount), el("td", {}, r.who ? `${r.who} ` : null, el("span", { class: "mono", text: short(r.customer) }))]))) : null,
+    rows.length ? table(["No.", `#${now.token.symbol}`, "Customer"], rows.slice(0, 40).map((r) => row([String(r.number), amountCell(r.amount), el("td", {}, `${r.who} `, el("span", { class: "mono", text: short(r.customer) }))]))) : null,
     rows.length > 40 ? el("p", { class: "soft small-print", text: `and ${rows.length - 40} more.` }) : null,
     already.length ? el("p", { class: "soft", text: already.length === 1 ? `Invoice ${already[0].number} is recorded already, with the same terms, and is left out.`
       : `${already.length} of these rows are recorded already, with the same terms, and are left out.` }) : null,

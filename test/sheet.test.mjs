@@ -213,6 +213,8 @@ test("one row that has a customer's address is enough for all that name them, wh
   const both = `1,10,Globex ${B}\n2,20,Globex ${A}\n3,30,Globex ${B}\n4,40,Globex`;
   assert.deepEqual(whom(both), ["1 B Globex", "2 A Globex", "3 B Globex", "Globex? 4"]);
   assert.deepEqual(whom(both, { Globex: A }).at(-1), "4 A Globex");
+  // Said twice, it is as good as once.
+  assert.deepEqual(whom(`1,10,Globex ${B}\n2,20,Globex ${B}\n3,30,Globex`), ["1 B Globex", "2 B Globex", "3 B Globex"]);
   // An address that comes with no name is nobody's in particular.
   assert.deepEqual(whom(`1,10,${B}\n2,20,Globex`), ["1 B", "Globex? 2"]);
 });

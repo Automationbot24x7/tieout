@@ -149,8 +149,9 @@ function drawInvoice() {
   const outstanding = inv.outstanding;
   const over = inv.waiting - inv.due;
   const stamp = $("stamp");
-  stamp.textContent = { checking: "Checking", passed: inv.state, failed: "Do not pay", unsure: "Do not pay yet" }[verdict];
-  stamp.className = `stamp ${verdict === "checking" ? "open" : verdict !== "passed" || inv.status === "Cancelled" ? "off" : outstanding === 0n ? "paid" : "open"}`;
+  const passed = outstanding > 0n && left() === 0n ? "Paid, waiting to be passed on" : inv.state;
+  stamp.textContent = { checking: "Checking", passed, failed: "Do not pay", unsure: "Do not pay yet" }[verdict];
+  stamp.className = `stamp ${verdict === "checking" ? "open" : verdict !== "passed" || inv.status === "Cancelled" ? "off" : left() === 0n ? "paid" : "open"}`;
   if (note) {
     $("note").hidden = false;
     $("note").replaceChildren(el("span", { text: note }), el("br"), el("small", { text: "A note carried in the link. It is not recorded on chain and nothing checks it." }));
@@ -167,7 +168,7 @@ function drawInvoice() {
         ? `Paid in full and booked. A further ${money(inv.waiting)} has arrived since; once collected it is a credit for the refund recipient.`
         : `Paid in full and booked by the lockbox.${owedAll() > 0n ? ` ${money(owedAll())} more than is owed is waiting to go back to ${owedTo()}.` : ""}`)
     : outstanding === 0n ? `The money has arrived at the address. It is booked when anyone collects it.${over > 0n ? ` ${money(over)} of it is more than was owed and becomes a credit for the refund recipient.` : ""}`
-    : inv.paid > 0n || inv.waiting > 0n ? "Part of this invoice has been paid. The same address takes the rest."
+    : inv.paid > 0n || inv.waiting > 0n ? `Part of this invoice has been paid.${left() > 0n ? " The same address takes the rest." : ""}`
     : holding.length ? "" : "Nothing has been paid yet.";
   // Money in the pay-in account is on its way but is not at the invoice's address until someone passes it on.
   if (verdict === "passed" && holding.length) $("due-line").textContent = `${$("due-line").textContent} ${money(heldAll())} has arrived at this invoice's pay-in address and has not been passed on yet.`.trim();
@@ -520,13 +521,14 @@ async function findLane() {
   const all = known(), able = new Set((await payin.lanes(inv, all)).filter((l) => l.usable && !l.why).map((l) => l.account));
   let bad = null, doubtful = null, unread = null;
   for (const account of all.filter((a) => a === named || able.has(a)).slice(0, 6)) {
-    const seen = await inspect(account).catch((err) => { unread ??= err; return null; });
-    if (seen?.good) {
+    const seen = await inspect(account).catch((err) => void (unread ??= err));
+    if (!seen) continue;
+    if (seen.good) {
       remember(account);
       return seen;
     }
-    if (seen && !seen.failed) doubtful ??= seen;
-    if (seen?.failed && account === named) bad = seen;
+    if (!seen.failed) doubtful ??= seen;
+    else if (account === named) bad = seen;
   }
   if (unread) throw unread;
   return { account: null, turnedDown: all.length > 0 && !doubtful, bad, doubtful };
@@ -555,8 +557,9 @@ const lookUp = (() => {
 function drawLane() {
   const line = $("payin-line");
   const open = left() > 0n;
-  // Nothing to offer once the invoice is settled, unless money is still sitting in a pay-in account.
-  if (!(laneKnown || laneUnread) || verdict !== "passed" || !inv.token.builtIn || (!open && holding.length + stuck.length === 0)) {
+  // Nothing is known of any before the invoice has passed its checks: see `judge`. Nor is there anything to offer once it
+  // is settled, unless money is still sitting in a pay-in account.
+  if (!(laneKnown || laneUnread) || (!open && holding.length + stuck.length === 0)) {
     laneBox.hidden = true;
     line.hidden = true;
     return fill(laneBox);
@@ -618,7 +621,7 @@ function drawLane() {
 
   // Shown only while it can still be paid in time. Money already in it can be passed on either way.
   const offer = open && offerable();
-  const payBy = lane.state.payBy ? when(lane.state.payBy) : "";
+  const payBy = offer ? when(lane.state.payBy) : "";
   line.hidden = !offer;
   line.replaceChildren("Testnet only. By an ordinary payment: ", el("span", { class: "mono", text: lane.account }),
     ` · ${inv.token.symbol} only, no memo, before ${payBy}.`);
@@ -666,8 +669,7 @@ async function openLane() {
     if (!gateway) return;
     payin ??= createPayIn(S, desk, { gateway, loadWasm: desk.loadWasm });
     // First by those that can be known of at once. What the gateway has published takes a few seconds to look through.
-    const newest = await payin.find(inv);
-    if (newest) opened.add(newest);
+    opened.add(await payin.find(inv));
     lane = await findLane();
     laneKnown = true;
     await lookForMoney().catch(() => {});

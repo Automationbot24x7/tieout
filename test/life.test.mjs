@@ -107,6 +107,16 @@ test("every transfer nobody has explained is found: after fifty others, while a 
   for (const now of [await late.catchUp(), await desk.catchUp()]) assert.deepEqual([shown(now), now.missing], [["9 from Bob", "8 from the issuer", "1 from Eve"], 0n]);
 });
 
+test("what was too small to list is found again even if it was the last to come", async () => {
+  const { net, box, follow } = open({ invoices: [[1, 1_000_000, ANN]] }), desk = follow();
+  for (let i = MAX_STRAYS; i >= 0; i--) stray(net, box, EVE, 1 + i);
+  const now = await desk.catchUp();
+  assert.deepEqual([now.strays.length, now.small], [MAX_STRAYS, TUSD]);
+  for (const { tx, index, amount } of now.strays) for (const step of ["propose", "approve"]) net.call(box.address, step, Buffer.from(tx, "hex"), index, 1n, amount);
+  net.close();
+  assert.deepEqual(shown(await desk.catchUp()), ["1 from Eve"]);
+});
+
 /** The stretches of ledgers in which the sender of money is looked for from now on, each as [from, before]. */
 function searches(net) {
   const looked = [];
@@ -136,7 +146,12 @@ test("a sender is looked for only when money has come that nothing explains, in 
   assert.deepEqual(kept().gaps, [], "and that was all there was to look for");
   const second = net.ledger, other = stray(net, box, EVE, 200);
   assert.deepEqual(await looks(), [["200 from Eve", "100 from Bob"], [first + 1, second + 1]]);
+  let ages = 0;
+  const watching = net.failing;
+  net.failing = (method, ...asks) => { ages += method === "getHealth"; return watching(method, ...asks); };
   assert.deepEqual(await looks(), [["200 from Eve", "100 from Bob"]], "nothing new");
+  assert.equal(ages, 0, "nor is the network asked how far back it goes, once the desk goes on from where it was");
+  net.failing = watching;
 
   // Once a transfer has been released in full there is nothing more to remember of it.
   for (const [tx, amount] of [[one, 100n], [other, 200n]]) for (const step of ["propose", "approve"]) net.call(box.address, step, Buffer.from(tx, "hex"), 0, 2n, amount * TUSD);
@@ -203,6 +218,7 @@ test("the journal names the transaction behind every entry, also when the networ
   await here.catchUp();
   assert.deepEqual(await named(here), hashes);
   assert.deepEqual(await named(follow(store)), hashes, "and so does another tab of the same browser");
+  assert.deepEqual(JSON.parse([...store.shelf.values()][0]).txs.map(([entry]) => entry), ["1", "2", "3", "4"], "events that are about no entry are not kept");
   assert.deepEqual(await named(follow()), hashes.map((hash, i) => (i === 3 ? hash : undefined)), "another browser can only be told of this week's");
 });
 

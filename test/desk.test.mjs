@@ -129,7 +129,7 @@ test("money is unexplained only if no event of the lockbox accounts for its tran
   const id = () => String(++at).padStart(19, "0");
   const moved = (tx, from, amount) => ({ id: id(), tx, from, amount, reference: null });
   const event = (tx, name, topic, data) => ({ id: id(), tx, topics: [name, topic], data });
-  const received = (tx, amount, rail = "InvoiceAddress") => event(tx, "received", 1n, { rail: [rail], amount });
+  const received = (tx, amount, rail = "InvoiceAddress", credit = 0n) => event(tx, "received", 1n, { rail: [rail], amount, credit });
   const left = (...published) => unexplained(published.filter((x) => !x.topics).reverse(), published.filter((x) => x.topics).reverse(), "TOKEN").map((t) => `${t.from} ${t.index}: ${t.amount}`);
 
   assert.deepEqual(left(moved("pay", "A", 100n), received("pay", 100n, "PayLink"), moved("stray", "B", 250n)), ["B 0: 250"]);
@@ -137,7 +137,7 @@ test("money is unexplained only if no event of the lockbox accounts for its tran
   // What the seller brings back from the treasury for a credit note is booked as that.
   assert.deepEqual(left(moved("note", "seller", 40n), event("note", "returned", undefined, { amount: 40n }), event("note", "credit_note", 3n, { credit: 40n })), []);
   // Another token's rescue, a release, and a credit note for what nobody had paid yet bring nothing in: a transfer in the same transaction is something else.
-  assert.deepEqual(left(moved("x", "B", 3n), event("x", "rescued", 3n, { token: "EURO", amount: 3n }), moved("y", "B", 11n), received("y", 11n, "Released")), ["B 0: 3", "B 0: 11"]);
+  assert.deepEqual(left(moved("x", "B", 3n), event("x", "rescued", 3n, { token: "EURO", amount: 3n }), moved("y", "B", 11n), received("y", 11n, "Released", 4n)), ["B 0: 3", "B 0: 11"]);
   assert.deepEqual(left(moved("z", "B", 12n), event("z", "credit_note", 3n, { credit: 0n })), ["B 0: 12"]);
   // An event whose transfer is not on the list takes away nobody else's.
   assert.deepEqual(left(received("lost", 5n), moved("w", "B", 13n)), ["B 0: 13"]);

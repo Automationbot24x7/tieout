@@ -73,10 +73,13 @@ test("keeping things costs what the network's own settings say, by how much is s
   const at = (...stored) => ratesOf({ getLedgerEntries: async (...keys) => (assert.equal(keys.length, 8), { entries: settings(stored) }) });
   // It is the average that counts, and there is a least.
   for (const [stored, rent] of [[["1732805099", "1747163931"], 1000], [["2400000000", "2600000000"], 5500], [["3000000000"], 10_000], [["3000300000"], 23_500]]) assert.equal((await at(...stored)).rent, rent, String(stored));
-  const real = await at("1740000000"), [first, second] = [3, 4].map((n) => loadUsage().calls.find((call) => call.n === n));
+  const real = await at("1740000000"), kept = (...sizes) => sizes.map((size) => ({ lasting: true, was: 0, size, ahead: 0, until: 518400 }));
   assert.equal(real.atItsSize, 10_000);
-  // There, something new is paid for for 120 days at once, and not for the 30 the contract asks for.
-  assert.deepEqual([first, second].map((call) => String(feeOf(call, real))), ["382037", "957777"]);
+  // A transfer to an invoice's address and the collection that follows, as testnet ran them on 23 December 2026. On the real network
+  // something new is paid for for 120 days at once, and not for the 30 the contract asks for.
+  const transfer = { offers: 1, instructions: 289380, reads: 2, writes: 2, read_bytes: 260, write_bytes: 340, bytes: 816, said: 248, kept: kept(224) };
+  const collection = { offers: 1, instructions: 3985782, reads: 0, writes: 14, read_bytes: 0, write_bytes: 9432, bytes: 1552, said: 724, kept: kept(176, 380) };
+  assert.deepEqual([transfer, collection].map((call) => String(feeOf(call, real))), ["382037", "957777"]);
 });
 
 test("the status page, docs/TESTNET.md and the README show this record", () => {

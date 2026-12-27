@@ -30,7 +30,8 @@ export class NoAnswer extends Error {}
  * the contract ran first.
  */
 export async function deploymentIn(S, tx, passphrase) {
-  const { operations } = tx.innerTransaction ?? tx;
+  // Of one that somebody else pays the fee for, these are the operations of the transaction inside.
+  const { operations } = tx;
   if (operations.length !== 1 || operations[0].type !== "invokeHostFunction") return null;
   const func = plain(operations[0].func);
   const made = func.create_contract_v2 ?? func.create_contract;

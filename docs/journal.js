@@ -177,7 +177,7 @@ export function eventReader(S, server, contract, startLedger, { topics, endLedge
     for (;;) {
       const page = await server.getEvents(cursor ? { cursor, filters, limit } : { startLedger, ...(endLedger ? { endLedger } : {}), filters, limit });
       for (const ev of page.events) {
-        if (endLedger && ev.ledger >= endLedger) continue;
+        if (ev.ledger >= endLedger) continue;
         found.set(ev.id, {
           id: ev.id, ledger: ev.ledger, at: ev.ledgerClosedAt, tx: ev.txHash,
           topics: ev.topic.map((t) => S.scValToNative(t)), data: S.scValToNative(ev.value),

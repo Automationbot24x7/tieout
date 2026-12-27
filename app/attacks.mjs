@@ -3,9 +3,10 @@
 // Three are on what a payer is asked to trust. In each one every address a
 // payer can look at runs the published code and holds the right state, and a
 // thief can still take the money. One check on the invoice's page is not
-// passed, and that is enough for the page to keep the address to itself. Each
-// run then sends the money anyway and lets the thief take it, to show that
-// the check is the only thing in the way.
+// passed, and that is enough for the page to keep the address to itself: the
+// links printed on the way open it there. Each run then sends the money anyway
+// and lets the thief take it, to show that the check is the only thing in the
+// way.
 //
 // The fourth takes nothing. It costs next to nothing either: somebody sends a
 // lockbox dust, over and over, so that calls others have signed already no
@@ -35,6 +36,9 @@ const TEN = toUnits("10");
 const pub = (kp) => kp.publicKey();
 /** What the page makes of these checks: whether it would show the address and, if not, which checks stand in the way and how each came out. */
 const verdict = (checks) => (cleared(checks) ? "shown" : checks.filter((c) => !cleared([c])).map((c) => `${c.title}: ${c.mark}`).join("; "));
+
+/** An invoice's page, where `npm run serve` puts it. */
+const page = (lockbox, invoice, more) => `http://127.0.0.1:4173/pay.html?lockbox=${lockbox}&invoice=${invoice}${more}`;
 
 /** One attack. What it has to say is kept, so that all can run at once and still be read one after the other. */
 async function attack(title, run) {
@@ -84,6 +88,7 @@ const attacks = [
       `${state.locked} ${state.route.to === inv.address}`, "true true");
     same("one check fails, the one that reads its history",
       verdict(await payin.check(pub(rigged), inv, state)), "It was locked by the transaction that created it, and all it could do afterwards was open this route: differs");
+    say("see", "the invoice's page turns it down (npm run serve)", page(lockbox, 1, `&payin=${pub(rigged)}`));
     await rob({ say, same }, payer, pub(rigged), thief, () => payin.ordinaryPayment(pub(payer), pub(rigged), inv, TEN));
   }),
 
@@ -110,6 +115,7 @@ const attacks = [
       `${await desk.codeAt(fake) === await desk.codeAt(gateway)} ${state.locked} ${state.route.to === inv.address}`, "true true true");
     same("one check fails, the one that reads what the account's one transaction authorised",
       verdict(await payin.check(forged.account, inv, state)), "It was locked by the transaction that created it, and all it could do afterwards was open this route: differs");
+    say("see", "the invoice's page turns it down (npm run serve)", page(lockbox, 2, `&payin=${forged.account}`));
     await rob({ say, same }, payer, forged.account, thief, () => payin.ordinaryPayment(pub(payer), forged.account, inv, TEN));
   }),
 
@@ -139,6 +145,7 @@ const attacks = [
     same("from the seller's transactions nobody can tell how it was created, so one check cannot be made, and that is enough to keep the address back",
       verdict(await desk.check(inv)), `${birth}: unchecked`);
     same("a link that names the transaction makes the check possible, and it fails", verdict(await desk.check(inv, { made: created })), `${birth}: differs`);
+    say("see", "with that link the invoice's page says not to pay it (npm run serve)", page(fake, 1, `&made=${created}`));
     await rob({ say, same }, payer, inv.address, thief, () => desk.payment(pub(payer), inv, TEN));
     same("and the invoice is still unpaid", (await desk.load(fake, 1)).state, "Open");
   }),

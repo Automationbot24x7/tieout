@@ -242,7 +242,7 @@ await act(seller, "the seller covers it", box.cover(pub(seller), now.shortfall))
 
 console.log("\nThe end of the month\n");
 await act(passerby, "anyone sweeps what was applied to the treasury", box.sweep(pub(passerby)));
-await box.cancel(pub(seller), at(6), acting(seller));
+await box.cancel(pub(seller), 6n, acting(seller));
 const closed = await act(seller, "and closes the period", box.close(pub(seller), now.books.period));
 now = await box.catchUp();
 same("the treasury has everything applied: 1,250 + 300 + 100 + 150 + 10 + 250", fromUnits((await desk.wallet(pub(treasury), { token: currency })).balance), "2,060");

@@ -340,6 +340,10 @@ test("a sheet is shown as it was understood, recorded twenty to a signature, and
   assert.equal(page.document.querySelectorAll("#m-preview button").length, 0);
   await page.fill("m-text", lines(6, (i) => `${201 + i}\tnothing\t${G(ANN)}`));
   assert.equal(page.document.querySelectorAll("#m-preview .oops div").length, 6, "all of them, and nothing about more");
+  // One that can be recorded waits until nothing is wrong with the others, and nobody among them is unknown.
+  await page.fill("m-text", `301\t1\t${G(ANN)}\n302\tnothing\t${G(ANN)}\n303\t1\tInitech`);
+  assert.match(page.text("m-preview"), /^Row 2: .*One customer has no address here yet\..*1 invoice, 1 TUSD in all\.$/);
+  assert.deepEqual(page.document.querySelectorAll("#m-preview button").map((b) => b.textContent), ["Remember it"]);
   await page.fill("m-text", lines(8, (i) => `\t${1210 + i}.5\t${G(BOB)}`));
   assert.match(page.text("m-preview"), /8 rows have no number, and are for the same customer and amount as invoices 1, 2, 3, 4, 5, 6 and others, recorded already\. Recorded again, they become second invoices: take out what is not new\.8 invoices, /);
   await page.fill("m-text", lines(6, (i) => `\t${1210 + i}.5\t${G(BOB)}`));
@@ -743,6 +747,9 @@ test("the desk says who is at it, lets them do what is theirs, and tells what it
   await page.press("Use Varial instead");
   assert.match(page.text("who"), /^Who are you\?/);
   assert.equal(customer(), "", "the test customer is offered with the test wallets only");
+  await page.unfold("many");
+  await page.fill("m-text", "");
+  assert.equal(page.text("m-example"), "", "and so is the example, which is about that customer");
   assert.deepEqual([page.find("Collect 500 TUSD").disabled, page.find("Collect 500 TUSD").title], [true, "Only a connected wallet can do this"]);
   for (const [n, part] of [[SELLER, "the seller"], [CHECKER, "the second person"], [TREASURY, "the treasury"], [BOB, "a customer"], [EVE, "no part in this lockbox"]]) {
     const visitor = await seller({ shelf: new Map(), wallet: varialOf(n) });
@@ -1023,8 +1030,18 @@ test("the desk asks again every ten seconds, but not twice at a time, while some
   assert.ok(waiting > 0);
   assert.equal(await asksIn(60_000), 0);
   assert.equal(held.length, waiting, "nor is anything asked beside it");
-  net.holding = () => {};
+  // It fails, so that no more than the lockbox's own state is read, and that takes its time as well.
+  const parts = [];
+  net.holding = (method) => (method === "getLedgerEntries" ? new Promise((resolve, reject) => { parts.push({ resolve, reject }); }) : undefined);
   for (const go of held) go();
+  await page.settle();
+  assert.equal(parts.length, 1);
+  parts[0].reject(new Error("broken"));
+  await page.settle();
+  assert.equal(parts.length, 2);
+  assert.equal(await asksIn(60_000), 0, "nor beside that");
+  net.holding = () => {};
+  parts[1].resolve();
   await page.settle();
   // A wallet is asked.
   await page.pass(1000);
@@ -1076,6 +1093,7 @@ test("a press counts if what it was on stood there before, however far the page 
   // Pressed again, it says so for as long again.
   await page.pass(1000);
   copies.click();
+  await page.settle();
   await page.pass(1000);
   assert.equal(copies.textContent, "Copied");
   await page.pass(1000);

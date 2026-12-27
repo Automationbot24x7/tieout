@@ -55,8 +55,14 @@ test("an address that did not pass every check is nowhere on the page", async ()
   // A lockbox that was created with other code and runs the published code now. It looks right in every other way.
   const rigged = await shop({ code: { of: LOCKBOX_CODE, is: "ab".repeat(32) } });
   const everything = (page) => [...page.document.inside()].flatMap((n) => [...n.attributes.values(), n.childNodes.length ? "" : n.textContent]).join(" ") + page.document.textContent;
+  rigged.net.payIn(G(77), rigged.address(1));
+  rigged.net.close();
+  let lookedFor = 0;
+  rigged.net.failing = (method, tx) => { lookedFor += method === "simulateTransaction" && JSON.stringify(plain(tx.operations[0].func)).includes(rigged.net.gateway); return false; };
   for (const link of ["", "&payin=" + G(77)]) {
     const page = await rigged.buyer(1, { link });
+    assert.deepEqual([page.text("payin"), page.text("payin-line"), lookedFor], ["", "", 0], "nor is there another way to pay it, or anything asked about one");
+    assert.ok(!everything(page).includes(G(77)));
     assert.deepEqual([page.text("stamp"), page.document.getElementById("stamp").className, page.text("due-line")], ["Do not pay", "stamp off", "A check on this invoice failed. Do not send any money for it."]);
     assert.match(page.text(), /Do not pay this invoice/);
     assert.deepEqual([page.text("payto-label"), page.text("address"), ...["qr", "address-tools"].map((id) => page.document.getElementById(id).hidden)],
@@ -248,10 +254,16 @@ test("while a wallet is asked to sign, the page says what for and does nothing e
   page.find("Use another wallet").click();
   await page.settle();
   assert.deepEqual([asked.length, $("pay").querySelectorAll(".busy").length], [1, 1]);
-  // However long that takes, and whatever happens meanwhile, it goes on saying so. Then it shows how things stand.
+  // Nor can anything else be begun with a button that is drawn meanwhile, as typing in the field above it does.
+  await page.unfold("wrong");
+  await page.fill("w-asset", "XLM");
+  $("w-found").querySelector("button").click();
+  // However long that takes, and whatever happens meanwhile, it goes on saying so, and asks for nothing. Then it shows how things stand.
+  const before = net.asked;
   send(BOB, address(1), 40);
   send(BOB, G(77), 5);
   await page.pass(30_000);
+  assert.deepEqual([net.asked - before, page.document.querySelectorAll(".pay-side .busy").length], [0, 1]);
   assert.match(page.text("pay"), /Waiting for Varial to sign/);
   assert.equal(page.text("due"), "500");
   answer = void answer(false);
@@ -430,7 +442,7 @@ test("what has arrived at a pay-in address is not asked for again, whoever looks
   send(EVE, G(70), 200);
   const page = await buyer(1);
   await page.until(() => /has arrived/.test(page.text("payin")));
-  assert.deepEqual(shown(page, "due", "due-line"), ["300", "200 TUSD has arrived at this invoice's pay-in address and has not been passed on yet."]);
+  assert.deepEqual(shown(page, "stamp", "due", "due-line"), ["Open", "300", "200 TUSD has arrived at this invoice's pay-in address and has not been passed on yet."]);
   await page.press("Use a test wallet");
   assert.equal(page.document.getElementById("amount").value, "300");
   assert.match(page.text("pay"), /200 TUSD more is already at this invoice's pay-in address, and is not asked for again\. Anyone can pass it on, below\./);
@@ -444,16 +456,21 @@ test("what has arrived at a pay-in address is not asked for again, whoever looks
   const all = "500 TUSD is at this invoice's pay-in address, and nothing more is to pay. It reaches the invoice once somebody passes it on. Anyone can, below.";
   for (const one of [page, await buyer(1)]) {
     await one.until(() => /500 TUSD has arrived/.test(one.text("payin")));
-    assert.deepEqual(shown(one, "due", "payto-label"), ["0", "This invoice's own address"]);
+    assert.deepEqual([...shown(one, "stamp", "due", "payto-label"), one.document.getElementById("stamp").className], ["Paid, waiting to be passed on", "0", "This invoice's own address", "stamp paid"]);
     assert.ok(one.text("pay").startsWith(`Paid, waiting to be passed on${all}`), one.text("pay"));
     assert.doesNotMatch(one.text("payin"), /as an ordinary payment|Make a pay-in address/, "nor is there any other address to pay");
   }
   await page.press("Pass it on and collect");
   assert.deepEqual([box.invoiceAt(1n).status, net.held(G(70))], ["Paid", 0n]);
-  // It can be more than was asked for.
+  // It can be more than was asked for, or the rest of what was paid in part before.
   net.payIn(G(76), address(4));
-  send(EVE, G(76), 70);
+  send(EVE, address(4), 10);
+  send(EVE, G(76), 30);
+  const partly = await buyer(4);
+  assert.deepEqual(shown(partly, "stamp", "due", "due-line"), ["Part paid", "10", "Part of this invoice has been paid. The same address takes the rest. 30 TUSD has arrived at this invoice's pay-in address and has not been passed on yet."]);
+  send(EVE, G(76), 40);
   const generous = await buyer(4);
+  assert.deepEqual(shown(generous, "stamp", "due-line"), ["Paid, waiting to be passed on", "Part of this invoice has been paid. 70 TUSD has arrived at this invoice's pay-in address and has not been passed on yet."]);
   assert.deepEqual(shown(generous, "due", "payto-label"), ["0", "This invoice's own address"]);
   assert.match(generous.text("pay"), /^Paid, waiting to be passed on70 TUSD is at this invoice's pay-in address/);
 
@@ -640,6 +657,7 @@ test("what the invoice's page hands out: its address, a link the next reader nee
   for (const more of ["", `&made=${made}`, `&made=${made.slice(1)}&payin=${G(1).slice(1)}`]) {
     const page = await open("pay.html", { net, query: `?lockbox=${box.address}&invoice=1&for=October${more}` });
     assert.match(page.text("payin"), /Anyone can make one\./);
+    assert.doesNotMatch(page.text("payin"), /did not pass/, "there is none to say that of");
     await page.press("Copy address");
     await page.press("Copy link to this invoice");
     await page.press("Print");
@@ -686,6 +704,7 @@ test("money in somebody's own account has not arrived, and money in a locked one
   const page = await buyer(1, { link: `&payin=${mute}` });
   assert.ok(!page.text().includes("has arrived"));
   assert.match(page.text("payin"), /The pay-in address in this link did not pass its checks. Do not pay it./);
+  assert.doesNotMatch(page.text("payin"), /The account the gateway names/, "one of them is enough to be told of");
   await page.press("Copy link to this invoice");
   assert.equal(new URL(page.copied[0]).searchParams.get("payin"), null, "nobody else is sent there");
   // Nor has money in an account that is another invoice's: it reaches that one.
@@ -703,13 +722,18 @@ test("money in somebody's own account has not arrived, and money in a locked one
   await page.press("Pass it on and collect");
   assert.deepEqual([box.books.applied, net.held(keyed), net.held(locked)], [units(500), units(500), 0n]);
   assert.match(page.text("pay"), /^Paid in full/);
+  // What nobody can move is still said to be there. The invoice needs no other address for that.
+  assert.match(page.text("payin"), /500 TUSD is in a pay-in account that does not let the gateway move it/);
+  assert.doesNotMatch(page.text("payin"), /Make a pay-in address|Anyone can make one/);
 });
 
 test("a pay-in address is made, checked, paid as an exchange would, and emptied into the invoice", async () => {
   const { net, box, address, buyer } = await shop({ issuer: null });
   const page = await buyer(1);
   assert.match(page.text("payin"), /A throwaway test wallet pays for it: 1\.5 test XLM stays in the account for good/);
+  const said = overheard(net, page), heard = () => said.splice(0);
   await page.press("Make a pay-in address");
+  assert.deepEqual(heard(), ["Making a test wallet to pay for the account", "Creating the account, locking it and opening its route", "Checking it the way a payer would"]);
   const offered = page.text("payin");
   assert.doesNotMatch(offered, /no longer shown|has not been able to read|could not be made just now|did not pass/);
   const [, account] = /Send XLM here, as an ordinary payment(G[A-Z2-7]{55})/.exec(offered);
@@ -720,11 +744,15 @@ test("a pay-in address is made, checked, paid as an exchange would, and emptied 
   assert.deepEqual(page.copied, [account]);
   const wallet = new URL(page.document.querySelectorAll("a").find((a) => a.textContent === "Open in a wallet").getAttribute("href"));
   assert.deepEqual(Object.fromEntries(wallet.searchParams), { destination: account, amount: "500", network_passphrase: S.Networks.TESTNET });
+  heard();
   await page.press("Send a test payment as an exchange would");
+  assert.deepEqual(heard(), ["Making a test wallet to stand in for the exchange", "Sending one ordinary payment, with no contract call in it"]);
   assert.equal(net.held(account), units(500) + 15_000_000n);
   assert.match(page.text("due-line"), /500 XLM has arrived at this invoice's pay-in address and has not been passed on yet/);
   assert.throws(() => page.find("Send a test payment as an exchange would"), /there is no button/, "once is enough");
+  heard();
   await page.press("Pass it on and collect");
+  assert.deepEqual(heard(), ["Passing it on to the invoice's address", "Collecting it into the lockbox"]);
   assert.deepEqual([net.held(account), net.held(address(1)), box.books.applied], [15_000_000n, 0n, units(500)]);
   assert.deepEqual(log().slice(0, 3), ["Collected and booked by the lockbox", "Passed on 500 XLM to the invoice's address", "An ordinary payment of 500 XLM to the pay-in address"]);
   assert.match(page.text("pay"), /^Paid in full/);
@@ -734,7 +762,7 @@ test("a pay-in address is made, checked, paid as an exchange would, and emptied 
 });
 
 test("a pay-in address is offered while the invoice is owed, and what has arrived at one can be passed on whatever has happened since", async () => {
-  const { net, box, address, send, buyer } = await shop({ invoices: [[1, 500, ANN], [2, 300, BOB], [3, 80, ANN]] });
+  const { net, box, address, send, buyer } = await shop({ invoices: [[1, 500, ANN], [2, 300, BOB], [3, 80, ANN], [4, 60, ANN]] });
   const lockbox = (...call) => { net.call(box.address, ...call); net.close(); };
   const page = await buyer(1), $ = (id) => page.document.getElementById(id), sentTo = (n) => /ordinary payment(G[A-Z2-7]{55})/.exec(n.text("payin"))?.[1];
   assert.match(page.text("payin"), /^Paying from an exchange\?.*Anyone can make one\. A throwaway test wallet pays for it: 2 test XLM stays in the account for good/);
@@ -756,6 +784,14 @@ test("a pay-in address is offered while the invoice is owed, and what has arrive
   await next.press("Pass it on and collect");
   assert.deepEqual([net.held(account), box.books.credits], [0n, units(30)]);
   assert.equal(next.text("payin"), "");
+  // What nobody can move is said as well, and is no reason to have another one made for an invoice that is paid.
+  send(ANN, address(4), 60);
+  net.payIn(G(71), address(4), { approved: false });
+  send(EVE, G(71), 10);
+  const last = await buyer(4);
+  assert.match(last.text("payin"), /10 TUSD is in a pay-in account that does not let the gateway move it/);
+  assert.throws(() => last.find(/^Make/));
+  assert.doesNotMatch(last.text("payin"), /Anyone can make one/);
 
   // Money at an address that is too near its end to be offered: it can still be passed on, and there is a day by which.
   const second = await buyer(2);
@@ -803,7 +839,9 @@ test("whoever sent the wrong currency gets it back on the invoice's page, withou
   net.close();
   assert.deepEqual([await look(typed), focused()], ["12 EURO is at this invoice's address.Send it back", "Send it back"]);
   // Nobody has connected a wallet, and nobody has to: one made for the moment pays the network fee.
+  const said = overheard(net, page);
   await page.press("Send it back");
+  assert.deepEqual([said, page.document.getElementById("w-asset").value], [["Preparing to send it back"], ""]);
   assert.deepEqual([net.held(G(ANN), euro), net.held(address(1), euro), log(), page.text("w-found")], [units(12), 0n, [`12 EURO went back to ${short(G(ANN))}`], "Look for it"]);
   assert.deepEqual([box.books.entries, page.text("due")], [0n, "500"], "the invoice is owed as before");
   // What cannot be looked for is said, until something else is typed.
@@ -832,6 +870,7 @@ test("a page that is opened while the servers do not answer says so, and goes on
     const tried = warnings.filter((said) => said.startsWith("not answered: "));
     assert.ok(tried.length > 1 && tried.length <= 40 && !tried.some((said) => /undefined/.test(said)), String(tried));
     // Nor does one that takes too long over it.
+    net.failing = () => false;
     asked = 0;
     net.holding = (method) => { if (method === "simulateTransaction" && (asked += 1) < 4) throw new Error("timeout of 30000ms exceeded"); };
     const slow = await visit();
@@ -1012,7 +1051,7 @@ test("money sent to a pay-in address this browser has seen is found, whichever t
   const { net, box, address, send, buyer } = await shop();
   const maker = await buyer(1);
   await maker.press("Make a pay-in address");
-  const [, first] = /ordinary payment(G[A-Z2-7]{55})/.exec(maker.text("payin"));
+  const [, first] = /ordinary payment(G[A-Z2-7]{55})/.exec(maker.text("payin")), own = new Map(maker.shelf);
   const reader = await buyer(1, { link: `&payin=${first}` });
   // Somebody else makes another, and the gateway remembers one for each invoice.
   net.payIn(G(71), address(1));
@@ -1025,7 +1064,7 @@ test("money sent to a pay-in address this browser has seen is found, whichever t
   assert.match(newcomer.text("payin"), new RegExp(`500 TUSD has arrived at pay-in account ${short(first)}`));
   // Later than that, the browser remembers it.
   net.close(8 * 17_280);
-  for (const [shelf, finds] of [[newcomer.shelf, true], [new Map(), false]]) {
+  for (const [shelf, finds] of [[newcomer.shelf, true], [own, true], [new Map(), false]]) {
     const later = await buyer(1, { shelf });
     await later.pass(20_000);
     assert.equal(new RegExp(`500 TUSD has arrived at pay-in account ${short(first)}`).test(later.text("payin")), finds);
@@ -1065,13 +1104,34 @@ test("a pay-in address that could not be checked is not called a bad one, and is
     unchecked, [...unchecked, `&payin=${account}`],
     [calls(net.gateway), /This invoice's pay-in address could not be read just now \(The testnet server is not answering just now. Try again in a moment.\). The invoice can still be paid at its own address./],
     // The gateway names it, and what it is cannot be read. That is no reason to have another one made.
-    [(method, ...keys) => method === "getLedgerEntries" && keys.some((key) => JSON.stringify(plain(key)).includes(account)), /This invoice's pay-in address could not be read just now[^]*This page goes on trying\.$/],
+    [(method, ...keys) => method === "getLedgerEntries" && keys.some((key) => JSON.stringify(plain(key)).includes(account)), /This invoice's pay-in address could not be read just now \(The testnet server is not answering just now\. Try again in a moment\.\)[^]*This page goes on trying\.$/],
   ]) {
     net.failing = failing;
     const page = await buyer(1, { link });
     await page.until(() => said.test(page.text("payin")));
     assert.doesNotMatch(page.text("payin"), /did not pass|Do not pay it/);
     assert.ok(!page.text().includes(account) && page.text().includes(address(1)));
+    if (failing === unchecked[0]) {
+      // It is tried again, and nothing is drawn anew while that comes to the same, which it does but for the minute by which to pay. Whoever is sent the link meanwhile is still told of the address.
+      const same = [];
+      for (let i = 0; i < 3; i++) {
+        const text = page.text("payin"), still = page.find("Make another");
+        await page.pass(20_000);
+        if (page.text("payin") === text) same.push(page.find("Make another") === still);
+      }
+      assert.ok(same.length >= 2 && !same.includes(false), String(same));
+      await page.press("Copy link to this invoice");
+      assert.equal(new URL(page.copied[0]).searchParams.get("payin"), link ? account : null);
+      // One try that takes its time is the only one.
+      let trying = 0;
+      net.holding = (method) => (method === "history" && ++trying ? new Promise(() => {}) : undefined);
+      net.failing = () => false;
+      const slow = await buyer(1, { link });
+      const begun = trying;
+      await slow.pass(60_000);
+      assert.ok(begun > 0 && trying === begun, `${trying} questions, after ${begun}`);
+      net.holding = () => {};
+    }
     net.failing = () => false;
     await page.pass(40_000);
     assert.ok(page.text("payin").includes(account));
@@ -1141,6 +1201,118 @@ test("a pay-in address that could not be checked is not called a bad one, and is
   net.failing = () => false;
   await third.pass(40_000);
   assert.match(third.text("payin"), /5 checks, all passed/);
+});
+
+test("a pay-in address that can be used is found among any number that cannot, and looked for no more often than there is reason to", async () => {
+  const { net, address, send, buyer } = await shop(), offered = (page) => /as an ordinary payment(G[A-Z2-7]{55})/.exec(page.text("payin"))?.[1];
+  const maker = await buyer(1);
+  await maker.press("Make a pay-in address");
+  const account = offered(maker);
+  // Anybody can have the gateway name others since: here some whose time is nearly up, and some it may not move the money out of. It is asked for the newest first.
+  for (let n = 80; n < 94; n++) {
+    net.payIn(G(n), address(1), n % 2 ? { life: 17_280 } : { approved: 1n });
+    if (n % 2 === 0) send(EVE, G(n), 1);
+  }
+  net.close();
+  const page = await buyer(1);
+  await page.until(() => offered(page));
+  assert.equal(offered(page), account);
+  // Another one that is made later is no reason to look into them all again, or to change what a buyer may have copied.
+  let looked = 0;
+  net.failing = (method) => { looked += method === "history"; return false; };
+  net.payIn(G(95), address(1));
+  net.close();
+  await page.pass(60_000);
+  assert.deepEqual([offered(page), looked], [account, 0]);
+
+  // The only one there is cannot be used. It is read once to see that and once for what it holds, and again when the page next looks whether anything has changed.
+  net.payIn(G(96), address(2), { life: 17_280 });
+  net.close();
+  let read = 0;
+  net.failing = (method, ...keys) => { read += method === "getLedgerEntries" && keys.some((key) => JSON.stringify(plain(key)).includes(G(96))); return false; };
+  const other = await buyer(2);
+  assert.match(other.text("payin"), /The account the gateway names for this invoice did not pass the checks, so it is not shown\. Anyone can put an account there\./);
+  assert.equal(read, 2);
+  await other.pass(10_000);
+  assert.equal(read, 3);
+  // Another is made. Whoever has the first in their link is shown that one, also while something about the first cannot be read.
+  net.failing = () => false;
+  await other.press("Make a pay-in address");
+  net.failing = (method, tx) => method === "simulateTransaction" && JSON.stringify(plain(tx.operations[0].func)).includes(G(96));
+  const linked = await buyer(2, { link: "&payin=" + G(96) });
+  await linked.until(() => offered(linked));
+  assert.equal(offered(linked), offered(other));
+});
+
+test("an account whose history does not hold is turned down for that, and by the name it goes by", async () => {
+  const { net, buyer } = await shop();
+  const maker = await buyer(1);
+  await maker.press("Make a pay-in address");
+  const [, account] = /ordinary payment(G[A-Z2-7]{55})/.exec(maker.text("payin"));
+  // It looks as it should by now. But it was there before the transaction that is supposed to have created it.
+  const earlier = new S.TransactionBuilder(new S.Account(G(EVE), "1"), { fee: "100", networkPassphrase: S.Networks.TESTNET })
+    .addOperation(S.Operation.payment({ destination: account, asset: S.Asset.native(), amount: "1" })).setTimeout(0).build();
+  net.results = new Map([["ab".repeat(32), { ledger: 1, tx: earlier, status: "SUCCESS" }], ...net.results]);
+  for (const [link, said] of [["", /The account the gateway names for this invoice did not pass the checks, so it is not shown\./], [`&payin=${account}`, /The pay-in address in this link did not pass its checks\. Do not pay it\..*the transaction that created it has operations payment, not/]]) {
+    const page = await buyer(1, { link }), text = page.text("payin");
+    assert.match(text, said);
+    assert.equal([/The account the gateway names/, /in this link did not pass/, /just made/, /could not be made just now/].filter((other) => other.test(text)).length, 1, text);
+    assert.ok(!text.includes(account));
+  }
+});
+
+test("a page that is left open until its pay-in address has run out goes on without it", async () => {
+  const { net, address, send, buyer } = await shop({ issuer: null });
+  const page = await buyer(1);
+  await page.press("Make a pay-in address");
+  assert.ok(page.find("Send a test payment as an exchange would"));
+  // In its last days, and once the network has forgotten its route.
+  for (const [days, left] of [[86, "490"], [5, "480"]]) {
+    net.close(days * 17_280);
+    send(ANN, address(1), 10);
+    await page.pass(20_000);
+    assert.match(page.text("payin"), /This pay-in address is near the end of its life, so it is no longer shown\. Do not send to it/);
+    assert.throws(() => page.find("Send a test payment as an exchange would"), /there is no button/);
+    assert.deepEqual([page.text("payin-line"), page.text("due"), page.warnings.filter((said) => !said.startsWith("pay-in accounts not looked for this time"))], ["", left, []]);
+  }
+});
+
+test("a pay-in address that is found while a wallet is being asked is shown once that is over", async () => {
+  const { net, address, buyer } = await shop(), offered = (page) => /as an ordinary payment(G[A-Z2-7]{55})/.exec(page.text("payin"))?.[1];
+  const maker = await buyer(1);
+  await maker.press("Make a pay-in address");
+  let sign = null;
+  const held = [], page = await buyer(1, { shelf: new Map(), wallet: varialOf(BOB, () => new Promise((resolve) => { sign = resolve; })) });
+  assert.ok(offered(page));
+  net.holding = (method, tx) => (method === "simulateTransaction" && JSON.stringify(plain(tx.operations[0].func)).includes(net.gateway) ? new Promise((resolve) => { held.push(resolve); }) : undefined);
+  const early = await buyer(1, { shelf: new Map(), wallet: varialOf(BOB, () => new Promise((resolve) => { sign = resolve; })) });
+  assert.equal(early.text("payin"), "", "it has not been found yet");
+  await early.press("Connect Varial (Freighter)");
+  await early.pass(1000);
+  early.find("Pay with Varial").click();
+  await early.until(() => sign);
+  net.holding = () => {};
+  for (const answer of held) answer();
+  await early.pass(5000);
+  assert.match(early.text("pay"), /Waiting for Varial to sign/);
+  assert.deepEqual([...new Set(early.document.querySelectorAll("#pay button").map((b) => b.disabled))], [true]);
+  sign(false);
+  await early.wait();
+  assert.equal(offered(early), offered(maker));
+  assert.equal(net.held(address(1)), 0n);
+});
+
+test("what is owed back on an invoice is asked about once there can be any", async () => {
+  const { net, box, address, send, buyer } = await shop();
+  send(BOB, address(2), 310);
+  net.call(box.address, "collect", 2n);
+  net.close();
+  let receipts = 0;
+  net.failing = (method, ...keys) => { receipts += method === "getLedgerEntries" && keys.some((key) => /"Receipt"/.test(JSON.stringify(plain(key)))); return false; };
+  await (await buyer(1)).pass(30_000);
+  assert.equal(receipts, 0);
+  assert.match((await buyer(2)).text("pay"), /^10 TUSD to go back/);
+  assert.ok(receipts > 0);
 });
 
 test("a lockbox in XLM: paid from a wallet and as an exchange would, collected, swept, and paid back from the desk", async () => {

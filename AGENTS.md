@@ -28,7 +28,7 @@ Set `TIEOUT_RPC` to use a different testnet RPC server.
 
 ### `npm test` (under a minute, offline)
 
-Runs 227 checks with Node's built-in test runner. The summary at the end should read `pass 227` and `fail 0`.
+Runs 233 checks with Node's built-in test runner. The summary at the end should read `pass 233` and `fail 0`.
 
 Most of them run the project on a network in memory (`test/model.mjs`). `test/desk-page.test.mjs` and `test/pay-page.test.mjs` use the seller's page and the buyer's as they are in `docs/`, in a small browser (`test/browser.mjs`). `test/life.test.mjs` puts a lockbox through eight random lives and compares what the desk shows with what is there; `LIVES=1000 node --test test/life.test.mjs` runs a thousand, in three to four minutes. `test/commands.test.mjs` reads what `demo`, `invoice` and `extend` print.
 
@@ -60,7 +60,7 @@ Creates four throwaway accounts, deploys a new lockbox that holds test XLM, and 
 
 ### `npm run attacks` (about two minutes, needs network)
 
-Carries out four attacks on testnet, side by side. Each of the first three builds something whose every address runs the published code and holds the right state, asserts that exactly one of the payer's checks turns it down, then ignores the check, pays 10 test XLM, and asserts that the thief takes them.
+Carries out four attacks on testnet, side by side. Each of the first three builds something whose every address runs the published code and holds the right state, asserts that exactly one of the payer's checks turns it down, then ignores the check, pays 10 test XLM, and asserts that the thief takes them. For each of the three it prints a link; with `npm run serve` running, that opens the invoice's page, which turns it down.
 
 1. An ordinary account that approves a second spender, opens a route to the invoice, and only then switches its key off.
 2. A contract (`contracts/lookalike`) that answers `open` as the gateway does, approves a thief in the same call, and then replaces its own code with the gateway's. It also asserts that the page's own code refuses to make an account through it.
@@ -81,7 +81,7 @@ Serves `docs/` at `http://127.0.0.1:4173/`, or at the next free port, and prints
 - `/pay.html?lockbox=<C address>&invoice=<number>` is one invoice's own page: it reads and checks the invoice, then offers to pay it from the Varial browser extension (formerly Freighter) or from test wallet 3, the customer the desk suggests for its invoices. After an overpayment is collected, that customer has a button, "Take it back", that needs nothing from the seller. The panel "Paying from an exchange?" makes a pay-in address for an open invoice, shows it once its five checks pass, and, when the lockbox holds XLM, has a button that sends it one classic payment from a new test wallet; "Pass it on and collect" then forwards and collects. For a lockbox that holds an issued asset the address is made and checked the same way, and the test payment is left to `npm run seller` and `npm run fresh`, which have an account that holds the asset. Every invoice of the recorded lockbox is settled, so to press these buttons use an invoice from the desk or the tour.
 - `/` is the tour, and the recorded lockbox checked live from the browser.
 
-### `npm run fresh` (about ten minutes, needs network)
+### `npm run fresh` (six to ten minutes, needs network)
 
 Creates ten throwaway accounts, issues two test assets, deploys the four contracts from `wasm/`, and runs the whole story: 44 transactions, 26 attempts that must be refused, and 39 checks. It then pays rent so the new lockbox stays as it is for 170 days: about 70 test XLM in the recorded run, more or less by what is paid for already and by the rate of the day. It stops with an error at the first thing that does not go as expected. On success the last lines report the counts and `all as expected`.
 

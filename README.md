@@ -73,11 +73,11 @@ Addresses worked out before deployment are an old idea on other chains. [Who els
 | A plain transfer to an address with nothing there pays the right invoice, booked by a stranger. So does one ordinary payment, the kind an exchange sends, through an account nobody can sign for | `npm run playground` |
 | The lockbox on testnet runs this code, its books equal its balance, and its journal gives the hash it certified | `npm run demo` |
 | A seller's whole month works from the desk's own code, from an exported list of invoices to the statement: part payments, refunds, credit notes, a clawback, two people releasing money, a close. A computer that never saw the lockbox then shows the same | `npm run seller` |
-| Look-alikes that pass every check but one are turned down by that one. The script then ignores it, and the thief gets the money | `npm run attacks` |
+| Look-alikes that pass every check but one are turned down by that one. The script then ignores it, and the thief gets the money | `npm run attacks`, which prints a link to each, to see what the invoice's page says of it |
 | Six calls signed at one moment all go through, while a stranger sends dust to stop them | `npm run attacks` |
 | The real network would take this code, a plain transfer of real USDC would reach an invoice's address there, and this is what it would cost. Nothing is sent | `npm run mainnet` |
 | The books equal the token balance after any sequence of calls, and the seller's key takes nothing out of a lockbox | `npm run test:contracts`, 113 tests, with 1,000 random sequences against a second model |
-| Neither page asks for a payment twice or hands a wallet more to sign than it was asked for, with servers that lag, fail or lie | `npm test`, 227 offline checks, most of them on a network in memory |
+| Neither page asks for a payment twice or hands a wallet more to sign than it was asked for, with servers that lag, fail or lie | `npm test`, 233 offline checks, most of them on a network in memory |
 | The tests notice when a contract is wrong | `npm run mutants` breaks the contracts in 536 places, one at a time |
 | The files in `wasm/` are what this source builds to | CI rebuilds them and compares byte for byte; `npm run build` |
 
@@ -110,7 +110,7 @@ TieOut saves the hours spent matching, and the trust in whoever does it. It does
 ## What it does not do
 
 - **It is not audited**, has only ever held test money, and has never run on the real network. It has only been asked there.
-- **No real exchange has paid it.** Pay-in accounts were paid on testnet with the operation an exchange uses. Each keeps 2 XLM for good, and works for 90 days; what is still in it after that is stuck.
+- **No real exchange has paid it.** Pay-in accounts were paid on testnet with the operation an exchange uses. Each keeps 2 XLM for good (1.5 if the invoice is in XLM), and works for 90 days; what is still in it after that is stuck.
 - **No accounting program has taken part.** The lists it reads and the statement it writes have the columns that guides to such programs describe. A real export can hold a surprise; the desk refuses what it cannot read for certain, and says which row.
 - **It does not know what was agreed.** The page proves that an address belongs to a recorded invoice of an honest lockbox. That the lockbox is your seller's, only the seller can tell you.
 - **A stolen seller's key** takes nothing out of the lockbox, but can still record, cancel and credit invoices.
