@@ -2,6 +2,8 @@
 
 **Invoices that match their own payments.** A contract on Stellar takes in what a seller's customers pay, and knows by itself which invoice each payment was for.
 
+**Try it in your browser:** [a tour on testnet](https://automationbot24x7.github.io/tieout/), or [the seller's desk](https://automationbot24x7.github.io/tieout/desk.html). There is nothing to install, and no wallet is needed.
+
 A business that is paid in stablecoins gets transfers that do not say what they are for. The memo is missing, the amount is a little short or a little over, a refund goes to an address the customer does not control. Somebody matches payments to invoices by hand, or a server does, and whoever does it can get it wrong, be out of reach, or send the money somewhere else.
 
 In TieOut **every invoice has an address of its own**, worked out from the invoice's terms before anything exists there. The buyer sends money to it as to any other address: no memo, no reference, nothing to install. Where the money arrived says which invoice it paid, so the contract books it without being told. Part payments add up. What is too much is owed back to that customer and to nobody else. The rest can only go to the seller.
@@ -22,6 +24,8 @@ npm run serve
 ```
 
 Open http://127.0.0.1:4173/desk.html and press **Open one with test wallets**. Some fifteen seconds later you are a seller with a contract of your own on testnet, called a lockbox. Type an amount and record an invoice, press its number to see the page your customer would get, and pay it there with one transfer. Then pay too much, or pay as an exchange would, and see what becomes of it. Every step is a real testnet transaction, signed in your browser by wallets made for the purpose. (Your own wallet works too, if it is Varial, the browser extension that was called Freighter until October 2026.)
+
+The same pages are live at https://automationbot24x7.github.io/tieout/desk.html. GitHub serves the [docs](docs) folder as it is, and there is no other server. An invoice recorded there has a link that opens on any computer or phone.
 
 To check instead of trying: `npm run demo` compares the lockbox recorded on testnet with its record, live and read-only, in about ten seconds.
 
